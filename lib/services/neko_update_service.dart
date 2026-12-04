@@ -62,9 +62,20 @@ class NekoUpdateService extends ChangeNotifier {
 
   NekoRelease? _available;
   bool _isChecking = false;
+  bool _lastCheckFailed = false;
 
   NekoRelease? get available => _available;
   bool get isChecking => _isChecking;
+
+  /// True when the most recent check could not reach GitHub or got an error
+  /// back, so "no update" from it means "unknown", not "up to date".
+  bool get lastCheckFailed => _lastCheckFailed;
+
+  @visibleForTesting
+  void debugSetAvailable(NekoRelease? release) {
+    _available = release;
+    notifyListeners();
+  }
 
   NekoUpdateService._();
 
@@ -78,15 +89,13 @@ class NekoUpdateService extends ChangeNotifier {
     }
 
     _isChecking = true;
+    _lastCheckFailed = true;
     notifyListeners();
 
     try {
       final uri = Uri.parse('https://api.github.com/repos/$kNekoRepo/releases/latest');
       final response = await http
-          .get(uri, headers: {
-            'Accept': 'application/vnd.github+json',
-            'User-Agent': 'PlezyNeko/$kNekoVersion',
-          })
+          .get(uri, headers: {'Accept': 'application/vnd.github+json', 'User-Agent': 'PlezyNeko/$kNekoVersion'})
           .timeout(const Duration(seconds: 10));
 
       if (response.statusCode != 200) {
@@ -95,6 +104,7 @@ class NekoUpdateService extends ChangeNotifier {
       }
 
       final data = jsonDecode(response.body) as Map<String, dynamic>;
+      _lastCheckFailed = false;
       final tag = data['tag_name'] as String? ?? '';
       final body = data['body'] as String? ?? '';
       final htmlUrl = data['html_url'] as String? ?? '';
@@ -111,13 +121,7 @@ class NekoUpdateService extends ChangeNotifier {
       }
 
       final version = tag.startsWith('v') ? tag.substring(1) : tag;
-      final release = NekoRelease(
-        tag: tag,
-        version: version,
-        notes: body,
-        setupUrl: setupUrl,
-        htmlUrl: htmlUrl,
-      );
+      final release = NekoRelease(tag: tag, version: version, notes: body, setupUrl: setupUrl, htmlUrl: htmlUrl);
 
       if (isNewerNekoVersion(tag, kNekoVersion)) {
         if (_available != release) {
@@ -142,10 +146,7 @@ class NekoUpdateService extends ChangeNotifier {
   /// Downloads the installer and launches it silently. Throws on failure.
   /// If no installer URL is available (or not on Windows), opens the release
   /// page in the browser instead.
-  Future<void> downloadAndInstall(
-    NekoRelease r, {
-    required void Function(double progress) onProgress,
-  }) async {
+  Future<void> downloadAndInstall(NekoRelease r, {required void Function(double progress) onProgress}) async {
     if (r.setupUrl == null || !Platform.isWindows) {
       await launchUrl(Uri.parse(r.htmlUrl), mode: LaunchMode.externalApplication);
       return;
@@ -187,11 +188,12 @@ class NekoUpdateService extends ChangeNotifier {
           throw Exception('Downloaded file is not a Windows installer');
         }
 
-        await Process.start(
-          filePath,
-          ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS'],
-          mode: ProcessStartMode.detached,
-        );
+        await Process.start(filePath, [
+          '/SILENT',
+          '/SUPPRESSMSGBOXES',
+          '/NORESTART',
+          '/CLOSEAPPLICATIONS',
+        ], mode: ProcessStartMode.detached);
 
         exit(0);
       } catch (e) {

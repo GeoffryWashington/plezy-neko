@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -16,15 +17,18 @@ import '../providers/companion_remote_provider.dart';
 import '../screens/companion_remote/mobile_remote_screen.dart';
 import '../screens/profile/profile_switch_screen.dart';
 import '../screens/profile/profile_teardown.dart';
+import '../services/neko_update_service.dart';
 import '../utils/dialogs.dart';
 import '../utils/platform_detector.dart';
+import '../utils/snackbar_helper.dart';
 import '../watch_together/watch_together.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/app_menu.dart';
 import '../widgets/companion_remote/remote_session_dialog.dart';
+import '../widgets/neko_update_dialog.dart';
 
-/// The toolbar actions every main tab shares: Watch Together, Companion
-/// Remote and the profile menu.
+/// The toolbar actions every main tab shares: the update check (Windows),
+/// Watch Together, Companion Remote and the profile menu.
 ///
 /// A tab appends [buildGlobalToolbarActions] to its own [FocusableActionBar]
 /// so the buttons join that bar's d-pad row. Each button listens to its own
@@ -58,6 +62,13 @@ mixin GlobalToolbarActions<T extends StatefulWidget> on State<T> {
   }
 
   List<FocusableAction> _globalToolbarActions(Color? iconColor) => [
+    // The fork's updater only ships a Windows installer.
+    if (Platform.isWindows)
+      FocusableAction(
+        debugLabel: 'toolbar_update_check',
+        onPressed: _checkForNekoUpdate,
+        child: _UpdateCheckButton(iconColor: iconColor, onPressed: _checkForNekoUpdate),
+      ),
     FocusableAction(
       debugLabel: 'toolbar_watch_together',
       onPressed: _openWatchTogether,
@@ -79,6 +90,25 @@ mixin GlobalToolbarActions<T extends StatefulWidget> on State<T> {
       ),
     ),
   ];
+
+  /// Opens the update dialog when a release is already known; otherwise asks
+  /// GitHub now and says what came back.
+  Future<void> _checkForNekoUpdate() async {
+    final service = NekoUpdateService.instance;
+    if (service.isChecking) return;
+    if (service.available == null) {
+      await service.checkForUpdates(force: true);
+      if (!mounted) return;
+    }
+    final release = service.available;
+    if (release != null) {
+      unawaited(NekoUpdateDialog.show(context, release));
+    } else if (service.lastCheckFailed) {
+      showErrorSnackBar(context, t.update.checkFailed);
+    } else {
+      showAppSnackBar(context, t.update.latestVersion);
+    }
+  }
 
   void _openWatchTogether() {
     unawaited(Navigator.push(context, MaterialPageRoute(builder: (_) => const WatchTogetherScreen())));
@@ -131,6 +161,41 @@ mixin GlobalToolbarActions<T extends StatefulWidget> on State<T> {
         if (mounted) setState(() => _switchingProfile = false);
       }
     }
+  }
+}
+
+class _UpdateCheckButton extends StatelessWidget {
+  const _UpdateCheckButton({required this.iconColor, required this.onPressed});
+
+  final Color? iconColor;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: NekoUpdateService.instance,
+      builder: (context, _) {
+        final service = NekoUpdateService.instance;
+        final hasUpdate = service.available != null;
+        if (service.isChecking) {
+          return IconButton(
+            icon: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: iconColor)),
+            onPressed: null,
+            tooltip: t.settings.checkForUpdates,
+          );
+        }
+        return IconButton(
+          icon: AppIcon(
+            hasUpdate ? Symbols.system_update_alt_rounded : Symbols.update_rounded,
+            fill: hasUpdate ? 1 : 0,
+            color: hasUpdate ? colorScheme.primary : iconColor,
+          ),
+          onPressed: onPressed,
+          tooltip: hasUpdate ? t.neko.updateAvailable : t.settings.checkForUpdates,
+        );
+      },
+    );
   }
 }
 

@@ -55,7 +55,6 @@ import 'libraries/content_state_builder.dart';
 import 'libraries/state_messages.dart';
 import 'main_screen.dart';
 import '../services/neko_update_service.dart';
-import '../widgets/neko_update_dialog.dart';
 
 class DiscoverScreen extends StatefulWidget {
   const DiscoverScreen({super.key});
@@ -332,15 +331,10 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     _discover = context.read<DiscoverProvider>();
     _seenLoadGeneration = _discover.loadGeneration;
     _discover.addListener(_onDiscoverChanged);
-    NekoUpdateService.instance.addListener(_onNekoUpdateChanged);
     _updateHubKeys();
     unawaited(_discover.load());
     unawaited(NekoUpdateService.instance.checkForUpdates());
     _startAutoScroll();
-  }
-
-  void _onNekoUpdateChanged() {
-    if (mounted) setState(() {});
   }
 
   /// Mirror provider changes into this state's UI concerns: rebuild, apply
@@ -451,7 +445,6 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   @override
   void dispose() {
     _discover.removeListener(_onDiscoverChanged);
-    NekoUpdateService.instance.removeListener(_onNekoUpdateChanged);
     WidgetsBinding.instance.removeObserver(this);
     _autoScrollTimer?.cancel();
     _indicatorTimer?.cancel();
@@ -691,13 +684,6 @@ class _DiscoverScreenState extends State<DiscoverScreen>
               onNavigateLeft: _navigateToSidebar,
               onNavigateDown: _focusContentFromAppBar,
               actions: [
-                if (NekoUpdateService.instance.available != null)
-                  FocusableAction(
-                    icon: Symbols.system_update_alt_rounded,
-                    iconColor: foregroundColor,
-                    tooltip: t.neko.updateAvailable,
-                    onPressed: () => NekoUpdateDialog.show(context, NekoUpdateService.instance.available!),
-                  ),
                 FocusableAction(icon: Symbols.refresh_rounded, iconColor: foregroundColor, onPressed: manualRefresh),
                 // Server Tasks — Plex-only (`/activities` API has no
                 // Jellyfin equivalent), hide the button entirely on
@@ -709,7 +695,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                     onPressed: () => _serverActivitiesButtonKey.currentState?.togglePanel(),
                     child: ServerActivitiesButton(key: _serverActivitiesButtonKey),
                   ),
-                // Watch Together, Companion Remote, profile menu — shared
+                // Update check, Watch Together, Companion Remote, profile menu — shared
                 // with every other tab.
                 ...buildGlobalToolbarActions(iconColor: foregroundColor),
               ],

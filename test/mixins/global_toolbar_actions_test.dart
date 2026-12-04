@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/focus/focusable_action_bar.dart';
@@ -6,10 +8,12 @@ import 'package:plezy/mixins/global_toolbar_actions.dart';
 import 'package:plezy/profiles/active_profile_provider.dart';
 import 'package:plezy/profiles/profile.dart';
 import 'package:plezy/providers/companion_remote_provider.dart';
+import 'package:plezy/services/neko_update_service.dart';
 import 'package:plezy/theme/mono_theme.dart';
 import 'package:plezy/watch_together/models/watch_session.dart';
 import 'package:plezy/watch_together/providers/watch_together_provider.dart';
 import 'package:plezy/watch_together/screens/watch_together_screen.dart';
+import 'package:plezy/widgets/neko_update_dialog.dart';
 import 'package:provider/provider.dart';
 
 void main() {
@@ -49,6 +53,34 @@ void main() {
     expect(find.byTooltip(t.profiles.sectionTitle), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('the toolbar has a check-for-updates button on Windows', (tester) async {
+    await pumpHost(tester);
+
+    expect(find.byTooltip(t.settings.checkForUpdates), findsOneWidget);
+    expect(find.byTooltip(t.neko.updateAvailable), findsNothing);
+  }, skip: !Platform.isWindows);
+
+  testWidgets('a known release turns the button into "Update available" and opens the update dialog', (tester) async {
+    NekoUpdateService.instance.debugSetAvailable(
+      const NekoRelease(
+        tag: 'v99.0.0-neko.1',
+        version: '99.0.0-neko.1',
+        notes: 'Shiny new things',
+        htmlUrl: 'https://example.invalid/release',
+      ),
+    );
+    addTearDown(() => NekoUpdateService.instance.debugSetAvailable(null));
+    await pumpHost(tester);
+
+    expect(find.byTooltip(t.settings.checkForUpdates), findsNothing);
+    await tester.tap(find.byTooltip(t.neko.updateAvailable));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NekoUpdateDialog), findsOneWidget);
+    expect(find.text('Shiny new things'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, skip: !Platform.isWindows);
 
   testWidgets('the Watch Together button opens the Watch Together screen', (tester) async {
     await pumpHost(tester, watchTogether: _FakeWatchTogetherProvider(role: SessionRole.guest));
