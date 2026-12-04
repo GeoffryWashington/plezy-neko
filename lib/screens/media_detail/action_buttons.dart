@@ -499,6 +499,7 @@ extension _MediaDetailActionButtons on _MediaDetailScreenState {
       serverId: serverId,
       title: metadata.displayTitle,
       year: metadata.year,
+      thumbPath: metadata.thumbPath,
     );
     if (shared) {
       showSuccessSnackBar(context, t.watchTogether.sharedToSession);

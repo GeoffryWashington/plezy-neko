@@ -4236,6 +4236,15 @@ class Translations$watchTogether$en {
 	/// en: 'You'
 	String get chatYou => 'You';
 
+	/// en: '${name}: ${message}'
+	String chatNotice({required Object name, required Object message}) => '${name}: ${message}';
+
+	/// en: '${name} shared ${title}'
+	String chatSharedNotice({required Object name, required Object title}) => '${name} shared ${title}';
+
+	/// en: 'Open chat'
+	String get chatOpen => 'Open chat';
+
 	/// en: 'Open this title'
 	String get openSharedTitle => 'Open this title';
 
@@ -9110,10 +9119,13 @@ extension on Translations {
 			'watchTogether.chatHint' => 'Message…',
 			'watchTogether.chatSend' => 'Send',
 			'watchTogether.chatYou' => 'You',
-			'watchTogether.openSharedTitle' => 'Open this title',
-			'watchTogether.sharedTitleUnavailable' => 'Couldn\'t open that title on your servers',
+			'watchTogether.chatNotice' => ({required Object name, required Object message}) => '${name}: ${message}',
+			'watchTogether.chatSharedNotice' => ({required Object name, required Object title}) => '${name} shared ${title}',
 			_ => null,
 		} ?? switch (path) {
+			'watchTogether.chatOpen' => 'Open chat',
+			'watchTogether.openSharedTitle' => 'Open this title',
+			'watchTogether.sharedTitleUnavailable' => 'Couldn\'t open that title on your servers',
 			'watchTogether.shareToSession' => 'Share to Watch Together session',
 			'watchTogether.sharedToSession' => 'Shared to the Watch Together chat',
 			'watchTogether.shareToSessionFailed' => 'Couldn\'t share to the Watch Together chat',
@@ -9623,11 +9635,11 @@ extension on Translations {
 			'seerr.title' => 'Seerr',
 			'seerr.connectTitle' => 'Connect Seerr',
 			'seerr.serverUrl' => 'Server URL',
+			_ => null,
+		} ?? switch (path) {
 			'seerr.serverUrlHelper' => 'The address of your Seerr instance',
 			'seerr.checkServer' => 'Continue',
 			'seerr.signInWithJellyfin' => 'Sign in with Jellyfin',
-			_ => null,
-		} ?? switch (path) {
 			'seerr.signInWithEmby' => 'Sign in with Emby',
 			'seerr.signInWithLocal' => 'Use a local account',
 			'seerr.email' => 'Email',

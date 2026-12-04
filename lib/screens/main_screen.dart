@@ -487,6 +487,7 @@ class _MainScreenState extends State<MainScreen>
   /// reconnect (legacy main.dart used to do the launch half from SetupScreen
   /// before navigating).
   StreamSubscription<Map<String, bool>>? _serverStatusSub;
+  StreamSubscription<ChatMessage>? _watchTogetherChatSub;
 
   /// Online-server snapshot covered by the last queued-download resume. A
   /// server missing from the latest snapshot drops out of the set, so a
@@ -875,6 +876,10 @@ class _MainScreenState extends State<MainScreen>
         appLogger.d('WatchTogether: Media switch received - navigating to $mediaTitle');
         return _navigateToWatchTogetherMedia(ratingKey, serverId);
       };
+      // A chat line that arrives while no chat is on screen: say so, with a
+      // way straight back to the lobby.
+      unawaited(_watchTogetherChatSub?.cancel());
+      _watchTogetherChatSub = watchTogether.chatEvents.listen(_announceWatchTogetherChat);
       watchTogether.onHostExitedPlayer = () {
         appLogger.d('WatchTogether: Host exited player - exiting player for guest');
         // Watch Together playback lives in the profile navigator; root-level
@@ -895,6 +900,22 @@ class _MainScreenState extends State<MainScreen>
     } catch (e) {
       appLogger.w('Could not set up Watch Together callback', error: e);
     }
+  }
+
+  void _announceWatchTogetherChat(ChatMessage message) {
+    if (!mounted) return;
+    final media = message.media;
+    final notice = media != null
+        ? t.watchTogether.chatSharedNotice(name: message.senderName, title: media.title)
+        : t.watchTogether.chatNotice(name: message.senderName, message: message.text);
+    showMainActionSnackBar(
+      notice,
+      actionLabel: t.watchTogether.chatOpen,
+      onAction: () {
+        if (!mounted) return;
+        unawaited(Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WatchTogetherScreen())));
+      },
+    );
   }
 
   /// Set up launcher shelf deep link handling for Android TV and tvOS taps.
@@ -1109,6 +1130,7 @@ class _MainScreenState extends State<MainScreen>
     }
     _activeProfileForListener?.removeListener(_onActiveProfileChanged);
     _serverStatusSub?.cancel();
+    _watchTogetherChatSub?.cancel();
     _startupSettleTimeout?.cancel();
     _startupSettleTimeout = null;
     _sidebarFocusScope.dispose();

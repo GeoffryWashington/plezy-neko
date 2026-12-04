@@ -2,14 +2,17 @@ import 'package:flutter/material.dart';
 
 import '../i18n/strings.g.dart';
 import '../services/neko_update_service.dart';
+import 'neko_release_notes.dart';
 
 class NekoUpdateDialog extends StatefulWidget {
   final NekoRelease release;
 
   const NekoUpdateDialog({super.key, required this.release});
 
-  static Future<void> show(BuildContext context, NekoRelease release) =>
-      showDialog(context: context, builder: (_) => NekoUpdateDialog(release: release));
+  static Future<void> show(BuildContext context, NekoRelease release) => showDialog(
+    context: context,
+    builder: (_) => NekoUpdateDialog(release: release),
+  );
 
   @override
   State<NekoUpdateDialog> createState() => _NekoUpdateDialogState();
@@ -32,11 +35,7 @@ class _NekoUpdateDialogState extends State<NekoUpdateDialog> {
           children: [
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 260),
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  widget.release.notes.isEmpty ? '' : widget.release.notes,
-                ),
-              ),
+              child: SingleChildScrollView(child: NekoReleaseNotes(notes: widget.release.notes)),
             ),
             if (_downloading) ...[
               const SizedBox(height: 12),
@@ -53,10 +52,7 @@ class _NekoUpdateDialogState extends State<NekoUpdateDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: _downloading ? null : () => Navigator.pop(context),
-          child: Text(t.neko.later),
-        ),
+        TextButton(onPressed: _downloading ? null : () => Navigator.pop(context), child: Text(t.neko.later)),
         FilledButton(
           onPressed: _downloading
               ? null

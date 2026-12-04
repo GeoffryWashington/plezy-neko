@@ -1705,4 +1705,160 @@ void main() {
       provider.dispose();
     });
   });
+
+  group('WatchTogetherProvider — chat history, notices and posters', () {
+    Future<(WatchTogetherProvider, _FakeWatchTogetherPeerService)> session({required bool host}) async {
+      final factory = _FakePeerServiceFactory();
+      final provider = WatchTogetherProvider(peerServiceFactory: factory.call);
+      if (host) {
+        await provider.createSession(
+          controlMode: ControlMode.anyone,
+          relayEndpoint: WatchTogetherRelayEndpoint.defaultEndpoint,
+          displayName: 'Host',
+          sessionId: 'hist1',
+        );
+      } else {
+        await provider.joinSession(
+          'hist1',
+          relayEndpoint: WatchTogetherRelayEndpoint.defaultEndpoint,
+          displayName: 'Guest',
+        );
+      }
+      await _flushProviderEvents();
+      final service = factory.services.single;
+      service.broadcasts.clear();
+      service.directMessages.clear();
+      return (provider, service);
+    }
+
+    test('the host replays the chat so far to a peer that joins late', () async {
+      final (provider, service) = await session(host: true);
+      provider.sendChatMessage('first');
+      provider.shareMediaToChat(
+        ratingKey: 'rk-1',
+        serverId: 'server-1',
+        title: 'The 6th Day',
+        year: 2000,
+        thumbPath: '/library/metadata/1/thumb/2',
+      );
+
+      service.emitMessage(SyncMessage.join(peerId: 'late-guest', displayName: 'Late', isHost: false));
+      await _flushProviderEvents();
+
+      final replay = service.directMessages.where((m) => m.$1 == 'late-guest' && m.$2.type == SyncMessageType.chat);
+      final history = SyncMessage.fromJson(replay.single.$2.toJson()).chat!.history;
+      expect(history.map((e) => e.text), ['first', '']);
+      expect(history.first.senderName, 'Host');
+      expect(history.last.media?.title, 'The 6th Day');
+      expect(history.last.media?.thumbPath, '/library/metadata/1/thumb/2');
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('a host with an empty chat sends no history', () async {
+      final (provider, service) = await session(host: true);
+
+      service.emitMessage(SyncMessage.join(peerId: 'late-guest', displayName: 'Late', isHost: false));
+      await _flushProviderEvents();
+
+      expect(service.directMessages.where((m) => m.$2.type == SyncMessageType.chat), isEmpty);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('a guest shows the replayed history once, in order, without counting it unread', () async {
+      final (provider, service) = await session(host: false);
+      final hostId = provider.session!.hostPeerId!;
+      SyncMessage replay() => SyncMessage.chat(
+        const ChatPayload(
+          history: [
+            ChatHistoryEntry(senderName: 'Host', sentAtMs: 1000, text: 'older'),
+            ChatHistoryEntry(senderName: 'Friend', sentAtMs: 2000, text: 'newer'),
+          ],
+        ),
+        peerId: hostId,
+        displayName: 'Host',
+      );
+
+      service.emitMessage(replay());
+      service.emitMessage(replay());
+      await _flushProviderEvents();
+
+      expect(provider.chatMessages.map((m) => '${m.senderName}:${m.text}'), ['Host:older', 'Friend:newer']);
+      expect(provider.unreadChatCount, 0);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('history from someone who is not the host is ignored', () async {
+      final (provider, service) = await session(host: false);
+
+      service.emitMessage(
+        SyncMessage.chat(
+          const ChatPayload(
+            history: [ChatHistoryEntry(senderName: 'Host', sentAtMs: 1, text: 'forged')],
+          ),
+          peerId: 'not-the-host',
+          displayName: 'Mallory',
+        ),
+      );
+      await _flushProviderEvents();
+
+      expect(provider.chatMessages, isEmpty);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('a line arriving with no chat on screen is announced; with one on screen it is not', () async {
+      final (provider, service) = await session(host: false);
+      final announced = <String>[];
+      final sub = provider.chatEvents.listen((m) => announced.add(m.text));
+
+      service.emitMessage(
+        SyncMessage.chat(
+          const ChatPayload(text: 'away'),
+          peerId: 'friend',
+          displayName: 'Friend',
+        ),
+      );
+      await _flushProviderEvents();
+      expect(announced, ['away']);
+      expect(provider.unreadChatCount, 1);
+
+      provider.chatViewerAttached();
+      service.emitMessage(
+        SyncMessage.chat(
+          const ChatPayload(text: 'here'),
+          peerId: 'friend',
+          displayName: 'Friend',
+        ),
+      );
+      await _flushProviderEvents();
+      expect(announced, ['away']);
+      expect(provider.unreadChatCount, 0);
+      expect(provider.chatMessages.map((m) => m.text), ['away', 'here']);
+
+      provider.chatViewerDetached();
+      await sub.cancel();
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('only a server-relative poster path survives the wire', () {
+      expect(SharedMedia.sanitizeThumbPath('/library/metadata/1/thumb/2'), '/library/metadata/1/thumb/2');
+      expect(SharedMedia.sanitizeThumbPath('https://evil.example/x.jpg'), isNull);
+      expect(SharedMedia.sanitizeThumbPath('//evil.example/x.jpg'), isNull);
+      expect(SharedMedia.sanitizeThumbPath('/photo?url=http://evil.example/x'), isNull);
+      expect(SharedMedia.sanitizeThumbPath('relative/path'), isNull);
+      expect(SharedMedia.sanitizeThumbPath(42), isNull);
+      expect(
+        SharedMedia.fromMap({'rk': '1', 'sid': 's', 'mt': 'T', 'th': 'https://evil.example/x.jpg'})?.thumbPath,
+        isNull,
+      );
+    });
+  });
 }

@@ -10,6 +10,7 @@ import '../../screens/media_detail_screen.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/snackbar_helper.dart';
 import '../../widgets/app_icon.dart';
+import '../../widgets/optimized_media_image.dart';
 import '../models/chat_message.dart';
 import '../providers/watch_together_provider.dart';
 
@@ -29,9 +30,17 @@ class _WatchTogetherChatPanelState extends State<WatchTogetherChatPanel> {
   final _scrollController = ScrollController();
   int _shownCount = 0;
   String? _openingKey;
+  WatchTogetherProvider? _watchTogether;
+
+  @override
+  void initState() {
+    super.initState();
+    _watchTogether = context.read<WatchTogetherProvider>()..chatViewerAttached();
+  }
 
   @override
   void dispose() {
+    _watchTogether?.chatViewerDetached();
     _textController.dispose();
     _inputFocusNode.dispose();
     _scrollController.dispose();
@@ -203,7 +212,7 @@ class _ChatLine extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   child: Row(
                     children: [
-                      AppIcon(Symbols.movie_rounded, fill: 1, color: colorScheme.onSecondaryContainer),
+                      _SharedPoster(media: media),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -238,6 +247,47 @@ class _ChatLine extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// The shared title's poster, loaded through this peer's own connection to
+/// the title's server; an icon when there is no poster or no such server.
+class _SharedPoster extends StatelessWidget {
+  const _SharedPoster({required this.media});
+
+  final SharedMedia media;
+
+  static const _width = 44.0;
+  static const _height = 66.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final icon = SizedBox(
+      width: _width,
+      height: _height,
+      child: Center(child: AppIcon(Symbols.movie_rounded, fill: 1, color: colorScheme.onSecondaryContainer)),
+    );
+    final thumbPath = media.thumbPath;
+    if (thumbPath == null) return icon;
+    final MultiServerProvider multiServer;
+    try {
+      multiServer = context.read<MultiServerProvider>();
+    } on ProviderNotFoundException {
+      return icon;
+    }
+    final client = multiServer.getClientForServer(ServerId(media.serverId));
+    if (client == null) return icon;
+    return ClipRRect(
+      borderRadius: const BorderRadius.all(Radius.circular(6)),
+      child: OptimizedMediaImage.poster(
+        client: client,
+        imagePath: thumbPath,
+        width: _width,
+        height: _height,
+        errorWidget: (_, _, _) => icon,
       ),
     );
   }

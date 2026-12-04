@@ -23,6 +23,7 @@ SnackBar _buildSnackBar(
   required Color? backgroundColor,
   required Duration duration,
   bool? dismissible,
+  SnackBarAction? action,
 }) {
   final isDesktop = PlatformDetector.isDesktopOS();
   final tapToDismiss = dismissible ?? isDesktop;
@@ -44,6 +45,7 @@ SnackBar _buildSnackBar(
     behavior: isDesktop ? SnackBarBehavior.floating : null,
     width: isDesktop ? _desktopSnackBarWidth(context) : null,
     padding: tapToDismiss ? EdgeInsets.zero : null,
+    action: action,
   );
 }
 
@@ -122,6 +124,30 @@ void showMainSnackBar(String message, {Duration duration = AppDurations.snackBar
     ..removeCurrentSnackBar()
     ..showSnackBar(
       _buildSnackBar(messenger.context, messenger, content: Text(message), backgroundColor: null, duration: duration),
+    );
+}
+
+/// [showMainSnackBar] with one button, for a notice the user may want to act
+/// on (a chat line that arrived while they were browsing).
+void showMainActionSnackBar(
+  String message, {
+  required String actionLabel,
+  required VoidCallback onAction,
+  Duration duration = AppDurations.snackBarLong,
+}) {
+  final messenger = profileNavigationRegistry.mainScaffoldMessenger ?? rootScaffoldMessengerKey.currentState;
+  if (messenger == null) return;
+  messenger
+    ..removeCurrentSnackBar()
+    ..showSnackBar(
+      _buildSnackBar(
+        messenger.context,
+        messenger,
+        content: Text(message, maxLines: 2, overflow: TextOverflow.ellipsis),
+        backgroundColor: null,
+        duration: duration,
+        action: SnackBarAction(label: actionLabel, onPressed: onAction),
+      ),
     );
 }
 

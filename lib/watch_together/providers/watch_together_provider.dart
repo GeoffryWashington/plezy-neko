@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import '../../media/ids.dart';
 import 'dart:math';
 
@@ -87,6 +88,32 @@ class WatchTogetherProvider with ChangeNotifier {
   final List<ChatMessage> _chatMessages = [];
   int _unreadChatCount = 0;
 
+  // Screens currently showing the chat. While one is up, an incoming line is
+  // already in front of the user: it is neither unread nor announced.
+  int _chatViewers = 0;
+
+  // Earlier lines are taken from the host once, and only before this peer
+  // has any chat of its own, so a re-sent history can never duplicate lines.
+  bool _chatHistorySettled = false;
+
+  // Byte budget for a replayed history, well inside the relay's 64 KiB frame.
+  static const int _maxChatHistoryBytes = 40000;
+
+  final StreamController<ChatMessage> _chatEventController = StreamController<ChatMessage>.broadcast();
+
+  /// Lines from other people that arrived while no chat was on screen.
+  Stream<ChatMessage> get chatEvents => _chatEventController.stream;
+
+  /// A chat view came on screen ([chatViewerDetached] when it leaves).
+  void chatViewerAttached() {
+    _chatViewers++;
+    markChatRead();
+  }
+
+  void chatViewerDetached() {
+    if (_chatViewers > 0) _chatViewers--;
+  }
+
   // Peers the relay admitted since their last join reached us. Each is owed
   // our join once, even if it is still listed: a peer that reconnects before
   // the relay notices its old connection died is re-admitted without a leave,
@@ -153,14 +180,77 @@ class WatchTogetherProvider with ChangeNotifier {
   }
 
   /// Post a library title to the session chat so the others can open its page.
-  bool shareMediaToChat({required String ratingKey, required String serverId, required String title, int? year}) {
+  bool shareMediaToChat({
+    required String ratingKey,
+    required String serverId,
+    required String title,
+    int? year,
+    String? thumbPath,
+  }) {
     if (ratingKey.isEmpty || serverId.isEmpty) return false;
     final cut = title.length > SharedMedia.maxTitleLength ? title.substring(0, SharedMedia.maxTitleLength) : title;
     return _sendChat(
       ChatPayload(
-        media: SharedMedia(ratingKey: ratingKey, serverId: serverId, title: cut, year: year),
+        media: SharedMedia(
+          ratingKey: ratingKey,
+          serverId: serverId,
+          title: cut,
+          year: year,
+          thumbPath: SharedMedia.sanitizeThumbPath(thumbPath),
+        ),
       ),
     );
+  }
+
+  /// The newest lines that fit the replay budget, oldest first.
+  List<ChatHistoryEntry> _chatHistoryForReplay() {
+    final entries = <ChatHistoryEntry>[];
+    var bytes = 0;
+    for (final message in _chatMessages.reversed) {
+      final entry = ChatHistoryEntry(
+        senderName: message.senderName,
+        sentAtMs: message.sentAt.millisecondsSinceEpoch,
+        text: message.text,
+        media: message.media,
+      );
+      bytes += utf8.encode(jsonEncode(entry.toMap())).length;
+      if (bytes > _maxChatHistoryBytes || entries.length >= ChatPayload.maxHistoryEntries) break;
+      entries.add(entry);
+    }
+    return entries.reversed.toList();
+  }
+
+  /// Host only: bring a peer that just joined up to date on the chat.
+  void _replayChatHistoryTo(String peerId) {
+    final peerService = _peerService;
+    final myPeerId = peerService?.myPeerId;
+    if (!isHost || peerService == null || myPeerId == null || _chatMessages.isEmpty) return;
+    final history = _chatHistoryForReplay();
+    if (history.isEmpty) return;
+    peerService.sendTo(
+      peerId,
+      SyncMessage.chat(
+        ChatPayload(history: history),
+        peerId: myPeerId,
+        displayName: _displayName,
+      ),
+    );
+  }
+
+  void _applyChatHistory(List<ChatHistoryEntry> history) {
+    if (_chatHistorySettled) return;
+    _chatHistorySettled = true;
+    _chatMessages.insertAll(0, [
+      for (final entry in history)
+        ChatMessage(
+          senderName: entry.senderName,
+          isMine: false,
+          sentAt: DateTime.fromMillisecondsSinceEpoch(entry.sentAtMs),
+          text: entry.text,
+          media: entry.media,
+        ),
+    ]);
+    notifyListeners();
   }
 
   bool _sendChat(ChatPayload payload) {
@@ -181,11 +271,15 @@ class WatchTogetherProvider with ChangeNotifier {
   }
 
   void _appendChat(ChatMessage message) {
+    _chatHistorySettled = true;
     _chatMessages.add(message);
     if (_chatMessages.length > _maxChatMessages) {
       _chatMessages.removeRange(0, _chatMessages.length - _maxChatMessages);
     }
-    if (!message.isMine) _unreadChatCount++;
+    if (!message.isMine && _chatViewers == 0) {
+      _unreadChatCount++;
+      if (!_chatEventController.isClosed) _chatEventController.add(message);
+    }
     notifyListeners();
   }
 
@@ -637,6 +731,7 @@ class WatchTogetherProvider with ChangeNotifier {
     _peersOwedJoin.clear();
     _chatMessages.clear();
     _unreadChatCount = 0;
+    _chatHistorySettled = false;
     _pendingTransferTargetName = null;
     _hostIntentionallyLeft = false;
 
@@ -889,6 +984,7 @@ class WatchTogetherProvider with ChangeNotifier {
                 controlMode: isHost ? _session?.controlMode : null,
               ),
             );
+            _replayChatHistoryTo(message.peerId!);
           }
 
           notifyListeners();
@@ -921,6 +1017,11 @@ class WatchTogetherProvider with ChangeNotifier {
         final payload = message.chat;
         if (message.peerId == null || payload == null || payload.isEmpty) break;
         if (message.peerId == _peerService?.myPeerId) break;
+        if (payload.history.isNotEmpty) {
+          // Only the host replays, so only the host is believed.
+          if (message.peerId == _session?.hostPeerId) _applyChatHistory(payload.history);
+          break;
+        }
         // Prefer the name this peer joined with; the name on the message
         // itself covers a line that outran its sender's join.
         var name = _displayNameForPeer(message.peerId) ?? message.displayName?.trim() ?? '';
@@ -1185,6 +1286,7 @@ class WatchTogetherProvider with ChangeNotifier {
     _disposed = true;
     final peerService = _detachLocalSession(announceLeave: true);
     unawaited(_participantEventController.close());
+    unawaited(_chatEventController.close());
     super.dispose();
     if (peerService != null) {
       unawaited(
