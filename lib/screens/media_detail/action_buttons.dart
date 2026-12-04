@@ -341,6 +341,21 @@ extension _MediaDetailActionButtons on _MediaDetailScreenState {
             ),
           );
 
+    // Share this title to the Watch Together chat. Only while in a session:
+    // the others open the card to look at the same page.
+    final shareAction = !widget.isOffline && itemServerId != null && _isInWatchTogetherSession(context)
+        ? FocusableAction(
+            debugLabel: 'detail_share_watch_together',
+            onPressed: () => _shareToWatchTogether(metadata),
+            builder: (context, state) => iconActionButton(
+              state,
+              onPressed: () => _shareToWatchTogether(metadata),
+              icon: const AppIcon(Symbols.group_add_rounded, fill: 1),
+              tooltip: t.watchTogether.shareToSession,
+            ),
+          )
+        : null;
+
     void showMoreActions() => _contextMenuKey.currentState?.showContextMenu(context);
 
     final moreActionsAction = widget.isOffline
@@ -365,6 +380,7 @@ extension _MediaDetailActionButtons on _MediaDetailScreenState {
       ?downloadAction,
       watchedAction,
       ?watchlistAction,
+      ?shareAction,
       ?moreActionsAction,
     ];
 
@@ -400,10 +416,18 @@ extension _MediaDetailActionButtons on _MediaDetailScreenState {
         return compact;
       }
 
-      final medium = <FocusableAction>[playAction, ?versionAction, ?downloadAction, watchedAction, ?moreActionsAction];
+      // Sharing has no ⋮ menu fallback, so it outlasts the actions that do.
+      final medium = <FocusableAction>[
+        playAction,
+        ?versionAction,
+        ?downloadAction,
+        watchedAction,
+        ?shareAction,
+        ?moreActionsAction,
+      ];
       if (!maxWidth.isFinite || estimatedRowWidth(medium) <= maxWidth) return medium;
 
-      final compact = <FocusableAction>[playAction, ?versionAction, watchedAction, ?moreActionsAction];
+      final compact = <FocusableAction>[playAction, ?versionAction, watchedAction, ?shareAction, ?moreActionsAction];
       if (estimatedRowWidth(compact) <= maxWidth) return compact;
 
       return [playAction, ?versionAction, ?moreActionsAction];
@@ -454,6 +478,33 @@ extension _MediaDetailActionButtons on _MediaDetailScreenState {
         );
       },
     );
+  }
+
+  /// Rebuilds the row when a session starts or ends. A detail screen pumped
+  /// without the app-level provider simply has no share button.
+  bool _isInWatchTogetherSession(BuildContext context) {
+    try {
+      return context.select<WatchTogetherProvider, bool>((p) => p.isInSession);
+    } on ProviderNotFoundException {
+      return false;
+    }
+  }
+
+  void _shareToWatchTogether(MediaItem metadata) {
+    if (!_canUseDetail) return;
+    final serverId = metadata.serverId;
+    if (serverId == null) return;
+    final shared = context.read<WatchTogetherProvider>().shareMediaToChat(
+      ratingKey: metadata.id,
+      serverId: serverId,
+      title: metadata.displayTitle,
+      year: metadata.year,
+    );
+    if (shared) {
+      showSuccessSnackBar(context, t.watchTogether.sharedToSession);
+    } else {
+      showErrorSnackBar(context, t.watchTogether.shareToSessionFailed);
+    }
   }
 
   Future<void> _handleWatchlistTogglePressed(MediaItem metadata) async {

@@ -29,6 +29,7 @@ import '../providers/watch_together_provider.dart';
 import '../services/recent_rooms_service.dart';
 import '../services/watch_together_relay_endpoint.dart';
 import '../widgets/join_session_dialog.dart';
+import '../widgets/watch_together_chat_panel.dart';
 import '../../widgets/loading_indicator_box.dart';
 
 class WatchTogetherScreen extends StatelessWidget {
@@ -55,18 +56,49 @@ class WatchTogetherScreen extends StatelessWidget {
     );
   }
 
+  /// Below this width the lobby and the chat stack instead of sitting side by
+  /// side.
+  static const _splitBreakpoint = 840.0;
+  static const _stackedChatHeight = 420.0;
+
   List<Widget> _buildActiveSessionSlivers(WatchTogetherProvider watchTogether) {
+    final lobby = Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 600),
+        child: _ActiveSessionContent(watchTogether: watchTogether),
+      ),
+    );
     return [
-      SliverPadding(
-        padding: const EdgeInsets.all(16),
-        sliver: SliverToBoxAdapter(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 600),
-              child: _ActiveSessionContent(watchTogether: watchTogether),
+      SliverLayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.crossAxisExtent < _splitBreakpoint) {
+            return SliverPadding(
+              padding: const EdgeInsets.all(16),
+              sliver: SliverList.list(
+                children: [
+                  lobby,
+                  const SizedBox(height: 16),
+                  const SizedBox(height: _stackedChatHeight, child: WatchTogetherChatPanel()),
+                ],
+              ),
+            );
+          }
+          // Lobby on the left, chat on the right, half the width each. The
+          // lobby scrolls on its own so the chat keeps the full height.
+          return SliverFillRemaining(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                crossAxisAlignment: .stretch,
+                children: [
+                  Expanded(child: SingleChildScrollView(child: lobby)),
+                  const SizedBox(width: 16),
+                  const Expanded(child: WatchTogetherChatPanel()),
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     ];
   }

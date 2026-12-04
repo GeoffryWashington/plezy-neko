@@ -533,6 +533,10 @@ class WatchTogetherController {
         _coordinator?.onPeerLeft(senderId);
         break;
 
+      case SyncMessageType.chat:
+        // The provider owns the chat room; nothing here is playback.
+        break;
+
       case SyncMessageType.hostExitedPlayer:
         // Rides the ordered queue so it can't locally overtake state
         // messages that preceded it on the wire. Only the host may end the

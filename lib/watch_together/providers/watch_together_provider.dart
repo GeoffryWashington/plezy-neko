@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../../mpv/mpv.dart';
 import '../../i18n/strings.g.dart';
 import '../../utils/app_logger.dart';
+import '../models/chat_message.dart';
 import '../models/playback_state.dart';
 import '../models/sync_message.dart';
 import '../models/watch_session.dart';
@@ -80,6 +81,12 @@ class WatchTogetherProvider with ChangeNotifier {
   // Debounce map for action events (peerId+type → last emission timestamp)
   final Map<String, int> _lastActionEventMs = {};
 
+  // The session's chat room: what this peer has seen since it joined. Not
+  // persisted and not replayed to late joiners.
+  static const int _maxChatMessages = 200;
+  final List<ChatMessage> _chatMessages = [];
+  int _unreadChatCount = 0;
+
   // Peers the relay admitted since their last join reached us. Each is owed
   // our join once, even if it is still listed: a peer that reconnects before
   // the relay notices its old connection died is re-admitted without a leave,
@@ -124,6 +131,63 @@ class WatchTogetherProvider with ChangeNotifier {
   ControlMode get controlMode => _session?.controlMode ?? ControlMode.hostOnly;
   String? get sessionId => _session?.sessionId;
   bool get isWaitingForHostReconnect => _isWaitingForHostReconnect;
+
+  /// Chat lines seen in this session, oldest first.
+  List<ChatMessage> get chatMessages => List.unmodifiable(_chatMessages);
+
+  /// Lines from other people that arrived since [markChatRead].
+  int get unreadChatCount => _unreadChatCount;
+
+  void markChatRead() {
+    if (_unreadChatCount == 0) return;
+    _unreadChatCount = 0;
+    notifyListeners();
+  }
+
+  /// Say [text] in the session chat. Returns false when there is nothing to
+  /// send or no session to send it to.
+  bool sendChatMessage(String text) {
+    var trimmed = text.trim();
+    if (trimmed.length > ChatPayload.maxTextLength) trimmed = trimmed.substring(0, ChatPayload.maxTextLength);
+    return _sendChat(ChatPayload(text: trimmed));
+  }
+
+  /// Post a library title to the session chat so the others can open its page.
+  bool shareMediaToChat({required String ratingKey, required String serverId, required String title, int? year}) {
+    if (ratingKey.isEmpty || serverId.isEmpty) return false;
+    final cut = title.length > SharedMedia.maxTitleLength ? title.substring(0, SharedMedia.maxTitleLength) : title;
+    return _sendChat(
+      ChatPayload(
+        media: SharedMedia(ratingKey: ratingKey, serverId: serverId, title: cut, year: year),
+      ),
+    );
+  }
+
+  bool _sendChat(ChatPayload payload) {
+    final peerService = _peerService;
+    final myPeerId = peerService?.myPeerId;
+    if (_session == null || peerService == null || myPeerId == null || payload.isEmpty) return false;
+    peerService.broadcast(SyncMessage.chat(payload, peerId: myPeerId, displayName: _displayName));
+    _appendChat(
+      ChatMessage(
+        senderName: _displayName,
+        isMine: true,
+        sentAt: DateTime.now(),
+        text: payload.text,
+        media: payload.media,
+      ),
+    );
+    return true;
+  }
+
+  void _appendChat(ChatMessage message) {
+    _chatMessages.add(message);
+    if (_chatMessages.length > _maxChatMessages) {
+      _chatMessages.removeRange(0, _chatMessages.length - _maxChatMessages);
+    }
+    if (!message.isMine) _unreadChatCount++;
+    notifyListeners();
+  }
 
   /// Whether the room is held up waiting on peers (readiness or stalls) —
   /// drives the "Waiting for …" pill.
@@ -571,6 +635,8 @@ class WatchTogetherProvider with ChangeNotifier {
     _playbackDispatcher.reset();
     _lastActionEventMs.clear();
     _peersOwedJoin.clear();
+    _chatMessages.clear();
+    _unreadChatCount = 0;
     _pendingTransferTargetName = null;
     _hostIntentionallyLeft = false;
 
@@ -849,6 +915,26 @@ class WatchTogetherProvider with ChangeNotifier {
 
           notifyListeners();
         }
+        break;
+
+      case SyncMessageType.chat:
+        final payload = message.chat;
+        if (message.peerId == null || payload == null || payload.isEmpty) break;
+        if (message.peerId == _peerService?.myPeerId) break;
+        // Prefer the name this peer joined with; the name on the message
+        // itself covers a line that outran its sender's join.
+        var name = _displayNameForPeer(message.peerId) ?? message.displayName?.trim() ?? '';
+        if (name.isEmpty) name = '?';
+        if (name.length > 64) name = name.substring(0, 64);
+        _appendChat(
+          ChatMessage(
+            senderName: name,
+            isMine: false,
+            sentAt: DateTime.now(),
+            text: payload.text,
+            media: payload.media,
+          ),
+        );
         break;
 
       // hostExitedPlayer is routed through the controller's ordered message

@@ -208,8 +208,8 @@ class _WatchTogetherButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final (isInSession, participantCount) = context.select<WatchTogetherProvider, (bool, int)>(
-      (p) => (p.isInSession, p.participantCount),
+    final (isInSession, participantCount, unreadChat) = context.select<WatchTogetherProvider, (bool, int, int)>(
+      (p) => (p.isInSession, p.participantCount, p.unreadChatCount),
     );
     return Stack(
       children: [
@@ -236,6 +236,25 @@ class _WatchTogetherButton extends StatelessWidget {
                 child: Text(
                   '$participantCount',
                   style: TextStyle(color: colorScheme.onPrimary, fontSize: 10, fontWeight: .bold),
+                ),
+              ),
+            ),
+          ),
+        // Unread chat: someone wrote or shared a title while this peer was
+        // browsing away from the lobby.
+        if (isInSession && unreadChat > 0)
+          Positioned(
+            bottom: 6,
+            right: 6,
+            child: IgnorePointer(
+              child: Container(
+                key: const ValueKey('watch_together_unread_chat'),
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: colorScheme.error,
+                  shape: BoxShape.circle,
+                  border: Border.fromBorderSide(BorderSide(color: colorScheme.surface, width: 1.5)),
                 ),
               ),
             ),

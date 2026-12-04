@@ -1,4 +1,5 @@
 // Models
+export 'models/chat_message.dart';
 export 'models/watch_session.dart';
 export 'models/sync_message.dart';
 export 'models/playback_state.dart';
@@ -15,4 +16,5 @@ export 'screens/watch_together_screen.dart';
 
 // Widgets
 export 'widgets/join_session_dialog.dart';
+export 'widgets/watch_together_chat_panel.dart';
 export 'widgets/watch_together_overlay.dart';

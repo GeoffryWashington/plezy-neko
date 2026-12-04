@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'chat_message.dart';
 import 'playback_state.dart';
 import 'watch_session.dart';
 
@@ -31,6 +32,11 @@ enum SyncMessageType {
 
   /// Host exited the video player
   hostExitedPlayer,
+
+  /// A chat line or a shared title for the session's chat room. Builds that
+  /// predate it fail to parse the type and drop the message, so it needs no
+  /// protocol-version bump.
+  chat,
 }
 
 /// A message sent over the relay data channel for synchronization
@@ -74,6 +80,9 @@ class SyncMessage {
   /// guests learn the mode before any playback state exists)
   final ControlMode? controlMode;
 
+  /// Chat text and/or shared title (for chat message)
+  final ChatPayload? chat;
+
   const SyncMessage({
     required this.type,
     required this.timestamp,
@@ -86,7 +95,20 @@ class SyncMessage {
     this.control,
     this.version,
     this.controlMode,
+    this.chat,
   });
+
+  /// Create a CHAT message. Carries the sender's display name so the line is
+  /// attributable even when the receiver has not seen the sender's join yet.
+  factory SyncMessage.chat(ChatPayload chat, {required String peerId, required String displayName}) {
+    return SyncMessage(
+      type: SyncMessageType.chat,
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      peerId: peerId,
+      displayName: displayName,
+      chat: chat,
+    );
+  }
 
   /// Create a STATE message carrying the host's authoritative playback state
   factory SyncMessage.state(PlaybackState state, {String? peerId}) {
@@ -190,6 +212,7 @@ class SyncMessage {
       control: control,
       version: version,
       controlMode: controlMode,
+      chat: chat,
     );
   }
 
@@ -206,6 +229,7 @@ class SyncMessage {
     if (control != null) map['co'] = control!.toMap();
     if (version != null) map['v'] = version;
     if (controlMode != null) map['cm'] = controlMode!.index;
+    if (chat != null) map['ch'] = chat!.toMap();
 
     return jsonEncode(map);
   }
@@ -230,6 +254,7 @@ class SyncMessage {
       control: map['co'] != null ? ControlRequest.fromMap((map['co'] as Map).cast<String, dynamic>()) : null,
       version: map['v'] as int?,
       controlMode: _controlModeFromIndex(map['cm'] as int?),
+      chat: map['ch'] is Map ? ChatPayload.fromMap((map['ch'] as Map).cast<String, dynamic>()) : null,
     );
   }
 

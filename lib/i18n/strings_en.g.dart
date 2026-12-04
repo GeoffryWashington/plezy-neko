@@ -4221,6 +4221,36 @@ class Translations$watchTogether$en {
 	/// en: 'Watch Together'
 	String get title => 'Watch Together';
 
+	/// en: 'Chat'
+	String get chat => 'Chat';
+
+	/// en: 'No messages yet. Say hi, or share a title from its page.'
+	String get chatEmpty => 'No messages yet. Say hi, or share a title from its page.';
+
+	/// en: 'Message…'
+	String get chatHint => 'Message…';
+
+	/// en: 'Send'
+	String get chatSend => 'Send';
+
+	/// en: 'You'
+	String get chatYou => 'You';
+
+	/// en: 'Open this title'
+	String get openSharedTitle => 'Open this title';
+
+	/// en: 'Couldn't open that title on your servers'
+	String get sharedTitleUnavailable => 'Couldn\'t open that title on your servers';
+
+	/// en: 'Share to Watch Together session'
+	String get shareToSession => 'Share to Watch Together session';
+
+	/// en: 'Shared to the Watch Together chat'
+	String get sharedToSession => 'Shared to the Watch Together chat';
+
+	/// en: 'Couldn't share to the Watch Together chat'
+	String get shareToSessionFailed => 'Couldn\'t share to the Watch Together chat';
+
 	/// en: 'Watch content in sync with friends and family'
 	String get description => 'Watch content in sync with friends and family';
 
@@ -9063,8 +9093,6 @@ extension on Translations {
 			'music.sleepTimerMinutes' => ({required Object n}) => '${n} minutes',
 			'music.stopPlayback' => 'Stop playback',
 			'music.previousTrack' => 'Previous track',
-			_ => null,
-		} ?? switch (path) {
 			'music.nextTrack' => 'Next track',
 			'music.repeat' => 'Repeat',
 			'music.repeatAll' => 'Repeat all',
@@ -9077,6 +9105,18 @@ extension on Translations {
 			'music.discography.live' => 'Live',
 			'music.discography.compilations' => 'Compilations',
 			'watchTogether.title' => 'Watch Together',
+			'watchTogether.chat' => 'Chat',
+			'watchTogether.chatEmpty' => 'No messages yet. Say hi, or share a title from its page.',
+			'watchTogether.chatHint' => 'Message…',
+			'watchTogether.chatSend' => 'Send',
+			'watchTogether.chatYou' => 'You',
+			'watchTogether.openSharedTitle' => 'Open this title',
+			'watchTogether.sharedTitleUnavailable' => 'Couldn\'t open that title on your servers',
+			_ => null,
+		} ?? switch (path) {
+			'watchTogether.shareToSession' => 'Share to Watch Together session',
+			'watchTogether.sharedToSession' => 'Shared to the Watch Together chat',
+			'watchTogether.shareToSessionFailed' => 'Couldn\'t share to the Watch Together chat',
 			'watchTogether.description' => 'Watch content in sync with friends and family',
 			'watchTogether.createSession' => 'Create Session',
 			'watchTogether.creating' => 'Creating...',
@@ -9084,8 +9124,6 @@ extension on Translations {
 			'watchTogether.joining' => 'Joining...',
 			'watchTogether.controlMode' => 'Control Mode',
 			'watchTogether.controlModeQuestion' => 'Who can control playback?',
-			_ => null,
-		} ?? switch (path) {
 			'watchTogether.hostOnly' => 'Host Only',
 			'watchTogether.anyone' => 'Anyone',
 			'watchTogether.hostingSession' => 'Hosting Session',
@@ -9579,8 +9617,6 @@ extension on Translations {
 			'trakt.disconnectConfirm' => 'Disconnect Trakt account?',
 			'trakt.disconnectConfirmBody' => 'Plezy will stop sending events to Trakt. You can reconnect any time.',
 			'trakt.scrobble' => 'Real-time scrobbling',
-			_ => null,
-		} ?? switch (path) {
 			'trakt.scrobbleDescription' => 'Send play, pause, and stop events to Trakt during playback.',
 			'trakt.watchedSync' => 'Sync watched status',
 			'trakt.watchedSyncDescription' => 'When you mark items as watched in Plezy, they are also marked as watched on Trakt.',
@@ -9590,6 +9626,8 @@ extension on Translations {
 			'seerr.serverUrlHelper' => 'The address of your Seerr instance',
 			'seerr.checkServer' => 'Continue',
 			'seerr.signInWithJellyfin' => 'Sign in with Jellyfin',
+			_ => null,
+		} ?? switch (path) {
 			'seerr.signInWithEmby' => 'Sign in with Emby',
 			'seerr.signInWithLocal' => 'Use a local account',
 			'seerr.email' => 'Email',
@@ -9600,8 +9638,6 @@ extension on Translations {
 			'seerr.request' => 'Request',
 			'seerr.request4k' => 'Request in 4K',
 			'seerr.seasons' => 'Seasons',
-			_ => null,
-		} ?? switch (path) {
 			'seerr.allSeasons' => 'All seasons',
 			'seerr.advancedOptions' => 'Advanced',
 			'seerr.destinationServer' => 'Destination server',

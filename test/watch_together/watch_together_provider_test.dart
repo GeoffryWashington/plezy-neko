@@ -6,6 +6,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/media/ids.dart';
 import 'package:plezy/watch_together/services/watch_together_relay_endpoint.dart';
+import 'package:plezy/watch_together/models/chat_message.dart';
 import 'package:plezy/watch_together/models/playback_state.dart';
 import 'package:plezy/watch_together/models/sync_message.dart';
 import 'package:plezy/watch_together/models/watch_session.dart';
@@ -1567,6 +1568,141 @@ void main() {
       expect(availability.last, isTrue);
       provider.transferHost(target);
       expect(service.transferRequests, ['guest-new']);
+    });
+  });
+
+  group('WatchTogetherProvider — chat', () {
+    Future<(WatchTogetherProvider, _FakeWatchTogetherPeerService)> joinedGuest() async {
+      final factory = _FakePeerServiceFactory();
+      final provider = WatchTogetherProvider(peerServiceFactory: factory.call);
+      await provider.joinSession(
+        'chat1',
+        relayEndpoint: WatchTogetherRelayEndpoint.defaultEndpoint,
+        displayName: 'Guest',
+      );
+      await _flushProviderEvents();
+      final service = factory.services.single;
+      service.broadcasts.clear();
+      return (provider, service);
+    }
+
+    test('a sent line is broadcast and shown locally without counting as unread', () async {
+      final (provider, service) = await joinedGuest();
+
+      expect(provider.sendChatMessage('  hello there  '), isTrue);
+      await _flushProviderEvents();
+
+      final sent = service.broadcasts.single;
+      expect(sent.type, SyncMessageType.chat);
+      expect(sent.chat?.text, 'hello there');
+      expect(sent.displayName, 'Guest');
+      expect(provider.chatMessages.single.text, 'hello there');
+      expect(provider.chatMessages.single.isMine, isTrue);
+      expect(provider.unreadChatCount, 0);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('blank text is not sent', () async {
+      final (provider, service) = await joinedGuest();
+
+      expect(provider.sendChatMessage('   '), isFalse);
+      expect(service.broadcasts, isEmpty);
+      expect(provider.chatMessages, isEmpty);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('sharing a title broadcasts what a peer needs to open its page', () async {
+      final (provider, service) = await joinedGuest();
+
+      expect(
+        provider.shareMediaToChat(ratingKey: 'rk-9', serverId: 'server-1', title: 'The 6th Day', year: 2000),
+        isTrue,
+      );
+
+      final wire = SyncMessage.fromJson(service.broadcasts.single.toJson());
+      expect(wire.type, SyncMessageType.chat);
+      expect(wire.chat?.media?.ratingKey, 'rk-9');
+      expect(wire.chat?.media?.serverId, 'server-1');
+      expect(wire.chat?.media?.title, 'The 6th Day');
+      expect(wire.chat?.media?.year, 2000);
+      expect(provider.chatMessages.single.media?.title, 'The 6th Day');
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('a line from a peer is appended, counted unread, and cleared by markChatRead', () async {
+      final (provider, service) = await joinedGuest();
+      const media = SharedMedia(ratingKey: 'rk-1', serverId: 'server-1', title: 'Hangover Part II', year: 2011);
+
+      service.emitMessage(
+        SyncMessage.chat(
+          const ChatPayload(text: 'this one?', media: media),
+          peerId: 'someone',
+          displayName: 'Friend',
+        ),
+      );
+      await _flushProviderEvents();
+
+      final line = provider.chatMessages.single;
+      expect(line.isMine, isFalse);
+      expect(line.senderName, 'Friend');
+      expect(line.text, 'this one?');
+      expect(line.media?.title, 'Hangover Part II');
+      expect(provider.unreadChatCount, 1);
+
+      provider.markChatRead();
+      expect(provider.unreadChatCount, 0);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('over-long text from a peer is cut and an unusable shared title is dropped', () async {
+      final (provider, service) = await joinedGuest();
+      final raw = jsonEncode({
+        't': 'chat',
+        'ts': 1,
+        'pid': 'someone',
+        'name': 'Friend',
+        'ch': {
+          'x': 'a' * 5000,
+          'm': {'rk': '', 'sid': 'server-1', 'mt': 'No key'},
+        },
+      });
+
+      service.emitMessage(SyncMessage.fromJson(raw));
+      await _flushProviderEvents();
+
+      expect(provider.chatMessages.single.text.length, ChatPayload.maxTextLength);
+      expect(provider.chatMessages.single.media, isNull);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('leaving the session empties the chat', () async {
+      final (provider, service) = await joinedGuest();
+      service.emitMessage(
+        SyncMessage.chat(
+          const ChatPayload(text: 'hi'),
+          peerId: 'someone',
+          displayName: 'Friend',
+        ),
+      );
+      await _flushProviderEvents();
+      expect(provider.chatMessages, hasLength(1));
+
+      await provider.leaveSession();
+
+      expect(provider.chatMessages, isEmpty);
+      expect(provider.unreadChatCount, 0);
+      expect(provider.sendChatMessage('anyone?'), isFalse);
+      provider.dispose();
     });
   });
 }
