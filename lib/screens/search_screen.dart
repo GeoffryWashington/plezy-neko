@@ -15,6 +15,8 @@ import '../media/media_person.dart';
 import '../media/search_hit.dart';
 import '../mixins/debounced_media_search.dart';
 import '../mixins/mounted_set_state_mixin.dart';
+import '../focus/focusable_action_bar.dart';
+import '../mixins/global_toolbar_actions.dart';
 import '../mixins/refreshable.dart';
 import '../providers/hidden_libraries_provider.dart';
 import '../providers/libraries_provider.dart';
@@ -45,6 +47,7 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen>
     with
+        GlobalToolbarActions,
         Refreshable,
         ManualRefreshable,
         FullRefreshable,
@@ -546,7 +549,25 @@ class _SearchScreenState extends State<SearchScreen>
         child: CustomScrollView(
           primary: false,
           slivers: [
-            DesktopSliverAppBar(title: Text(t.common.search), floating: true),
+            DesktopSliverAppBar(
+              title: Text(t.common.search),
+              floating: true,
+              actions: [
+                // Pointer/touch only: the search field owns d-pad entry here.
+                ExcludeFocus(
+                  child: FocusableActionBar(
+                    actions: [
+                      FocusableAction(
+                        icon: Symbols.refresh_rounded,
+                        tooltip: t.common.refresh,
+                        onPressed: manualRefresh,
+                      ),
+                      ...buildGlobalToolbarActions(),
+                    ],
+                  ),
+                ),
+              ],
+            ),
             SliverToBoxAdapter(
               child: SearchInputField(
                 controller: searchController,

@@ -14,6 +14,8 @@ import '../../focus/focusable_text_field.dart';
 import '../../focus/input_mode_tracker.dart';
 import '../../i18n/strings.g.dart';
 import '../main_screen.dart';
+import '../../focus/focusable_action_bar.dart';
+import '../../mixins/global_toolbar_actions.dart';
 import '../../mixins/mounted_set_state_mixin.dart';
 import '../../mixins/refreshable.dart';
 import '../../providers/account_preferences_controller.dart';
@@ -88,7 +90,7 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, MountedSetStateMixin {
+class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, MountedSetStateMixin, GlobalToolbarActions {
   BackgroundWorkDiagnosticsService get _backgroundWorkDiagnostics =>
       widget.backgroundWorkDiagnosticsService ?? BackgroundWorkDiagnosticsService.instance;
   late final FocusMemoryTracker _focusTracker;
@@ -191,7 +193,17 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
         child: CustomScrollView(
           primary: false,
           slivers: [
-            ExcludeFocus(child: CustomAppBar(title: Text(t.settings.title), pinned: true)),
+            ExcludeFocus(
+              child: CustomAppBar(
+                title: Text(t.settings.title),
+                pinned: true,
+                // Only as a main tab: on phones Settings is a pushed route
+                // and has no shared toolbar.
+                actions: MainScreenFocusScope.of(context, listen: false) == null
+                    ? null
+                    : [FocusableActionBar(actions: buildGlobalToolbarActions())],
+              ),
+            ),
             SliverList(
               delegate: SliverChildListDelegate([
                 const SizedBox(height: 8),

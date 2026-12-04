@@ -38,16 +38,14 @@ class WatchTogetherScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Consumer<WatchTogetherProvider>(
       builder: (context, watchTogether, child) {
-        final canGoBack = watchTogether.isHost || !watchTogether.isInSession;
         // The host owns sheet + system back: a back with the actions sheet open
-        // closes it; otherwise the route pops only when [canGoBack] (a guest in
-        // an active session can't leave). canGoBack==true also preserves the iOS
-        // interactive swipe-back.
+        // closes it; otherwise the route pops. Guests may leave the lobby to
+        // browse like the host does — the session lives in the provider and
+        // MainScreen opens the player when the host starts playback.
         return OverlaySheetHost(
-          canPop: canGoBack,
+          canPop: true,
           child: FocusedScrollScaffold(
             title: Text(t.watchTogether.title),
-            automaticallyImplyLeading: canGoBack,
             slivers: watchTogether.isInSession
                 ? _buildActiveSessionSlivers(watchTogether)
                 : [SliverFillRemaining(hasScrollBody: false, child: _NotInSessionView(watchTogether: watchTogether))],

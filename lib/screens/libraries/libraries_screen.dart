@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../focus/focusable_action_bar.dart';
 import '../../focus/dpad_navigator.dart';
 import '../../focus/input_mode_tracker.dart';
+import '../../mixins/global_toolbar_actions.dart';
 import '../../mixins/tab_navigation_mixin.dart';
 import '../../mixins/tab_visibility_aware.dart';
 import '../../media/ids.dart';
@@ -57,6 +58,7 @@ class _LibrariesScreenState extends State<LibrariesScreen>
         Refreshable,
         ManualRefreshable,
         FullRefreshable,
+        GlobalToolbarActions,
         FocusableTab,
         LibraryLoadable,
         TickerProviderStateMixin,
@@ -833,6 +835,7 @@ class _LibrariesScreenState extends State<LibrariesScreen>
               : null,
         ),
       FocusableAction(icon: Symbols.refresh_rounded, tooltip: t.common.refresh, onPressed: manualRefresh),
+      ...buildGlobalToolbarActions(),
     ];
 
     Widget appBar({required bool floating}) => DesktopSliverAppBar(

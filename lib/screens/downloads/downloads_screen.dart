@@ -22,6 +22,7 @@ import '../../widgets/music/track_row.dart';
 import '../../services/settings_service.dart';
 import '../../widgets/settings_builder.dart';
 import '../../utils/global_key_utils.dart';
+import '../../mixins/global_toolbar_actions.dart';
 import '../../mixins/tab_navigation_mixin.dart';
 import '../../mixins/refreshable.dart';
 import '../../utils/media_image_helper.dart';
@@ -46,7 +47,7 @@ class DownloadsScreen extends StatefulWidget {
 }
 
 class DownloadsScreenState extends State<DownloadsScreen>
-    with TickerProviderStateMixin, TabNavigationMixin, FocusableTab {
+    with TickerProviderStateMixin, TabNavigationMixin, FocusableTab, GlobalToolbarActions {
   final _queueTabChipFocusNode = FocusNode(debugLabel: 'tab_chip_queue');
   final _tvShowsTabChipFocusNode = FocusNode(debugLabel: 'tab_chip_tv_shows');
   final _moviesTabChipFocusNode = FocusNode(debugLabel: 'tab_chip_movies');
@@ -216,6 +217,7 @@ class DownloadsScreenState extends State<DownloadsScreen>
                           debugLabel: 'downloads_options',
                           onPressed: () => _activeOptionsTab()?.showOptionsSheet(),
                         ),
+                      ...buildGlobalToolbarActions(),
                     ],
                   );
                 },

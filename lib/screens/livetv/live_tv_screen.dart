@@ -14,6 +14,7 @@ import '../../media/media_server_client.dart';
 import '../../models/livetv_channel.dart';
 import '../../models/livetv_dvr.dart';
 import '../../models/livetv_program.dart';
+import '../../mixins/global_toolbar_actions.dart';
 import '../../mixins/refreshable.dart';
 import '../../mixins/tab_navigation_mixin.dart';
 import '../../providers/multi_server_provider.dart';
@@ -48,7 +49,7 @@ class LiveTvScreen extends StatefulWidget {
 }
 
 class _LiveTvScreenState extends State<LiveTvScreen>
-    with TickerProviderStateMixin, TabNavigationMixin
+    with TickerProviderStateMixin, TabNavigationMixin, GlobalToolbarActions
     implements FocusableTab, ManualRefreshable {
   final _guideTabFocusNode = FocusNode(debugLabel: 'tab_chip_guide');
   final _whatsOnTabFocusNode = FocusNode(debugLabel: 'tab_chip_whats_on');
@@ -821,6 +822,7 @@ class _LiveTvScreenState extends State<LiveTvScreen>
                 tooltip: isRecordings ? t.common.refresh : t.liveTv.reloadGuide,
                 onPressed: manualRefresh,
               ),
+              ...buildGlobalToolbarActions(),
             ],
           ),
         ]),

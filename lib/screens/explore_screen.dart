@@ -12,6 +12,7 @@ import '../media/ids.dart';
 import '../media/media_hub.dart';
 import '../media/media_item.dart';
 import '../mixins/debounced_media_search.dart';
+import '../mixins/global_toolbar_actions.dart';
 import '../mixins/refreshable.dart';
 import '../mixins/tab_visibility_aware.dart';
 import '../models/catalog/catalog_item.dart';
@@ -56,6 +57,7 @@ class ExploreScreen extends StatefulWidget {
 
 class ExploreScreenState extends State<ExploreScreen>
     with
+        GlobalToolbarActions,
         ManualRefreshable,
         FullRefreshable,
         TabVisibilityAware,
@@ -315,6 +317,7 @@ class ExploreScreenState extends State<ExploreScreen>
           onNavigateDown: searchFocusNode.requestFocus,
           actions: [
             FocusableAction(icon: Symbols.refresh_rounded, tooltip: t.common.refresh, onPressed: manualRefresh),
+            ...buildGlobalToolbarActions(),
           ],
         ),
       ],
@@ -486,6 +489,7 @@ class ExploreScreenState extends State<ExploreScreen>
                 tooltip: t.common.refresh,
                 onPressed: () => unawaited(_explore.load()),
               ),
+              ...buildGlobalToolbarActions(iconColor: foregroundColor),
             ],
           ),
         ],
