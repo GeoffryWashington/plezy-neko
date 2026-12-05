@@ -46,6 +46,9 @@ SnackBar _buildSnackBar(
     width: isDesktop ? _desktopSnackBarWidth(context) : null,
     padding: tapToDismiss ? EdgeInsets.zero : null,
     action: action,
+    // Flutter keeps a snackbar with an action up until it is dismissed; a
+    // notice should still leave on its own after [duration].
+    persist: false,
   );
 }
 

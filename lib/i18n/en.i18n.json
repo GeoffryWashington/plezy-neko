@@ -1703,6 +1703,7 @@
     "chatNotice": "${name}: ${message}",
     "chatSharedNotice": "${name} shared ${title}",
     "chatOpen": "Open chat",
+    "inRoomCount": "${count} in session",
     "showChatPane": "Show chat pane",
     "hideChatPane": "Hide chat pane",
     "openLobby": "Open the session lobby",

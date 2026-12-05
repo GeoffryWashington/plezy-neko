@@ -1293,6 +1293,36 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     final label = Translations.of(context).watchTogether.title;
     final showUnread = inSession && unread > 0;
 
+    // In a session the label gains a second line saying how many are in the
+    // room, like the Now Playing item's track title.
+    Widget buildLabel(double opacity) {
+      final title = Text(
+        label,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: inSession ? FontWeight.w600 : FontWeight.w400,
+          color: inSession ? t.text.withValues(alpha: t.text.a * opacity) : null,
+        ),
+        overflow: .ellipsis,
+        maxLines: 1,
+      );
+      if (!inSession) return title;
+      return Column(
+        crossAxisAlignment: .start,
+        mainAxisSize: .min,
+        children: [
+          title,
+          Text(
+            Translations.of(context).watchTogether.inRoomCount(count: participants),
+            key: const ValueKey('watch_together_participant_count'),
+            style: TextStyle(fontSize: 11, color: t.textMuted.withValues(alpha: t.textMuted.a * opacity)),
+            overflow: .ellipsis,
+            maxLines: 1,
+          ),
+        ],
+      );
+    }
+
     return NavigationRailItem(
       icon: Symbols.group_rounded,
       iconWidget: SizedBox(
@@ -1325,31 +1355,9 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
           ],
         ),
       ),
-      label: Text(
-        label,
-        style: TextStyle(fontSize: 14, fontWeight: inSession ? FontWeight.w600 : FontWeight.w400),
-        overflow: .ellipsis,
-        maxLines: 1,
-      ),
-      labelColor: inSession ? t.text : t.textMuted,
-      trailingBuilder: inSession
-          ? (opacity) => Container(
-              key: const ValueKey('watch_together_participant_count'),
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: colorScheme.primary.withValues(alpha: opacity),
-                borderRadius: const BorderRadius.all(Radius.circular(10)),
-              ),
-              child: Text(
-                '$participants',
-                style: TextStyle(
-                  color: colorScheme.onPrimary.withValues(alpha: opacity),
-                  fontSize: 11,
-                  fontWeight: .bold,
-                ),
-              ),
-            )
-          : null,
+      label: buildLabel(1),
+      labelBuilder: inSession ? buildLabel : null,
+      labelColor: inSession ? null : t.textMuted,
       collapsedLabel: label,
       isSelected: false,
       isCollapsed: isCollapsed,

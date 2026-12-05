@@ -4245,6 +4245,9 @@ class Translations$watchTogether$en {
 	/// en: 'Open chat'
 	String get chatOpen => 'Open chat';
 
+	/// en: '${count} in session'
+	String inRoomCount({required Object count}) => '${count} in session';
+
 	/// en: 'Show chat pane'
 	String get showChatPane => 'Show chat pane';
 
@@ -9136,6 +9139,7 @@ extension on Translations {
 			_ => null,
 		} ?? switch (path) {
 			'watchTogether.chatOpen' => 'Open chat',
+			'watchTogether.inRoomCount' => ({required Object count}) => '${count} in session',
 			'watchTogether.showChatPane' => 'Show chat pane',
 			'watchTogether.hideChatPane' => 'Hide chat pane',
 			'watchTogether.openLobby' => 'Open the session lobby',
@@ -9646,9 +9650,9 @@ extension on Translations {
 			'trakt.disconnectConfirmBody' => 'Plezy will stop sending events to Trakt. You can reconnect any time.',
 			'trakt.scrobble' => 'Real-time scrobbling',
 			'trakt.scrobbleDescription' => 'Send play, pause, and stop events to Trakt during playback.',
-			'trakt.watchedSync' => 'Sync watched status',
 			_ => null,
 		} ?? switch (path) {
+			'trakt.watchedSync' => 'Sync watched status',
 			'trakt.watchedSyncDescription' => 'When you mark items as watched in Plezy, they are also marked as watched on Trakt.',
 			'seerr.title' => 'Seerr',
 			'seerr.connectTitle' => 'Connect Seerr',

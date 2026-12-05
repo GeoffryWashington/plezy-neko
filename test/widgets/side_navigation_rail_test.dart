@@ -241,7 +241,7 @@ void main() {
       addTearDown(watchTogether.dispose);
       await _pumpBasicRail(tester, alwaysExpanded: true, watchTogether: watchTogether);
 
-      expect(find.descendant(of: find.byKey(count), matching: find.text('2')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(count)).data, t.watchTogether.inRoomCount(count: 2));
       expect(find.byKey(unreadDot), findsOneWidget);
       expect(find.text(t.watchTogether.showChatPane), findsOneWidget);
       expect(tester.takeException(), isNull);
