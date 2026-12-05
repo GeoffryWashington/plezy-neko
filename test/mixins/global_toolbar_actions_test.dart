@@ -19,7 +19,9 @@ import 'package:provider/provider.dart';
 void main() {
   setUpAll(() => LocaleSettings.setLocaleSync(AppLocale.en));
 
-  Future<void> pumpHost(WidgetTester tester, {WatchTogetherProvider? watchTogether}) async {
+  // Tests default to a mobile target platform, i.e. the sidebar-less shell;
+  // pass a desktop [platform] for the shell that has the sidebar.
+  Future<void> pumpHost(WidgetTester tester, {WatchTogetherProvider? watchTogether, TargetPlatform? platform}) async {
     final companionRemote = CompanionRemoteProvider();
     final activeProfile = _FakeActiveProfileProvider();
     addTearDown(companionRemote.dispose);
@@ -36,14 +38,30 @@ void main() {
             ChangeNotifierProvider<CompanionRemoteProvider>.value(value: companionRemote),
             ChangeNotifierProvider<ActiveProfileProvider>.value(value: activeProfile),
           ],
-          child: MaterialApp(theme: monoTheme(dark: true), home: const _ToolbarHost()),
+          child: MaterialApp(
+            theme: monoTheme(dark: true).copyWith(platform: platform),
+            home: const _ToolbarHost(),
+          ),
         ),
       ),
     );
     await tester.pump();
   }
 
-  testWidgets('a tab that mixes in the toolbar shows Watch Together, Companion Remote and the profile menu', (
+  testWidgets('with a sidebar to hold it, Watch Together is not in the toolbar', (tester) async {
+    await pumpHost(
+      tester,
+      watchTogether: _FakeWatchTogetherProvider(role: SessionRole.guest),
+      platform: TargetPlatform.windows,
+    );
+
+    expect(find.byTooltip(t.watchTogether.title), findsNothing);
+    expect(find.byTooltip(t.companionRemote.title), findsOneWidget);
+    expect(find.byTooltip(t.profiles.sectionTitle), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('without a sidebar the toolbar shows Watch Together, Companion Remote and the profile menu', (
     tester,
   ) async {
     await pumpHost(tester);

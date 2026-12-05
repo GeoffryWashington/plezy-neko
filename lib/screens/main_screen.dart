@@ -886,6 +886,9 @@ class _MainScreenState extends State<MainScreen>
         // dialogs/profile picker must not be affected.
         if (!mounted) return;
         final navigator = Navigator.of(context);
+        // A guest's own preview is not the room's playback; the host leaving
+        // their player must not close it.
+        if (VideoPlayerRoute.isPlayingOutsideRoom(navigator)) return;
         bool isVideoPlayerOnTop = false;
         navigator.popUntil((route) {
           if (route.isCurrent) {
@@ -913,7 +916,7 @@ class _MainScreenState extends State<MainScreen>
       actionLabel: t.watchTogether.chatOpen,
       onAction: () {
         if (!mounted) return;
-        unawaited(Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WatchTogetherScreen())));
+        openWatchTogetherLobby(Navigator.of(context));
       },
     );
   }

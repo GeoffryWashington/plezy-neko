@@ -22,6 +22,8 @@ import 'package:plezy/services/multi_server_manager.dart';
 import 'package:plezy/services/settings_service.dart';
 import 'package:plezy/theme/mono_tokens.dart';
 import 'package:plezy/utils/platform_detector.dart';
+import 'package:plezy/watch_together/models/watch_session.dart';
+import 'package:plezy/watch_together/providers/watch_together_provider.dart';
 import 'package:plezy/widgets/app_icon.dart';
 import 'package:plezy/widgets/side_navigation_rail.dart';
 import 'package:provider/provider.dart';
@@ -113,6 +115,8 @@ Future<void> _pumpBasicRail(
   bool alwaysExpanded = false,
   double? height,
   CatalogSourcesProvider? catalogSources,
+  WatchTogetherProvider? watchTogether,
+  List<NavigatorObserver> navigatorObservers = const [],
   ValueChanged<bool>? onFloatingPanelChanged,
 }) async {
   await SettingsService.getInstance();
@@ -150,9 +154,11 @@ Future<void> _pumpBasicRail(
           ChangeNotifierProvider<HiddenLibrariesProvider>.value(value: hiddenLibrariesProvider),
           ChangeNotifierProvider<MultiServerProvider>.value(value: multiServerProvider),
           if (catalogSources != null) ChangeNotifierProvider<CatalogSourcesProvider>.value(value: catalogSources),
+          if (watchTogether != null) ChangeNotifierProvider<WatchTogetherProvider>.value(value: watchTogether),
         ],
         child: MaterialApp(
           theme: ThemeData(extensions: const [testMonoTokens]),
+          navigatorObservers: navigatorObservers,
           home: Scaffold(
             body: height == null ? rail : SizedBox(height: height, child: rail),
           ),
@@ -163,8 +169,134 @@ Future<void> _pumpBasicRail(
   await tester.pumpAndSettle();
 }
 
+/// In a two-person session when [inSession], with [unread] unseen chat lines.
+class _FakeWatchTogether extends WatchTogetherProvider {
+  _FakeWatchTogether({required this.inSession, this.unread = 0});
+
+  final bool inSession;
+  final int unread;
+
+  @override
+  WatchSession? get session => inSession
+      ? const WatchSession(
+          sessionId: 'L6RNU',
+          role: SessionRole.guest,
+          controlMode: ControlMode.anyone,
+          state: SessionState.connected,
+        )
+      : null;
+
+  @override
+  bool get isInSession => inSession;
+
+  @override
+  bool get isHost => false;
+
+  @override
+  int get participantCount => inSession ? 2 : 0;
+
+  @override
+  int get unreadChatCount => unread;
+}
+
+/// Records the names of the routes pushed on the app navigator.
+class _PushRecorder extends NavigatorObserver {
+  final pushed = <String?>[];
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => pushed.add(route.settings.name);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('Watch Together in the rail', () {
+    const paneToggle = ValueKey('watch_together_chat_pane_toggle');
+    const unreadDot = ValueKey('watch_together_unread_chat');
+    const count = ValueKey('watch_together_participant_count');
+
+    testWidgets('outside a session the rail links to Watch Together and has no chat toggle', (tester) async {
+      final watchTogether = _FakeWatchTogether(inSession: false);
+      addTearDown(watchTogether.dispose);
+      final recorder = _PushRecorder();
+      await _pumpBasicRail(tester, alwaysExpanded: true, watchTogether: watchTogether, navigatorObservers: [recorder]);
+
+      expect(find.widgetWithText(NavigationRailItem, t.watchTogether.title), findsOneWidget);
+      expect(find.byKey(paneToggle), findsNothing);
+      expect(find.byKey(count), findsNothing);
+      expect(find.byKey(unreadDot), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('without the session scope the rail simply has no Watch Together items', (tester) async {
+      await _pumpBasicRail(tester, alwaysExpanded: true);
+
+      expect(find.text(t.watchTogether.title), findsNothing);
+      expect(find.byKey(paneToggle), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('in a session the link shows who is there and flags unread chat', (tester) async {
+      final watchTogether = _FakeWatchTogether(inSession: true, unread: 3);
+      addTearDown(watchTogether.dispose);
+      await _pumpBasicRail(tester, alwaysExpanded: true, watchTogether: watchTogether);
+
+      expect(find.descendant(of: find.byKey(count), matching: find.text('2')), findsOneWidget);
+      expect(find.byKey(unreadDot), findsOneWidget);
+      expect(find.text(t.watchTogether.showChatPane), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('one click on the toggle shows the chat pane, the next hides it', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final watchTogether = _FakeWatchTogether(inSession: true);
+      addTearDown(watchTogether.dispose);
+      final recorder = _PushRecorder();
+      await _pumpBasicRail(tester, alwaysExpanded: true, watchTogether: watchTogether, navigatorObservers: [recorder]);
+      final pushedBefore = recorder.pushed.length;
+
+      await tester.tap(find.byKey(paneToggle));
+      await tester.pumpAndSettle();
+      expect(SettingsService.instance.read(SettingsService.watchTogetherChatPane), isTrue);
+      expect(find.text(t.watchTogether.hideChatPane), findsOneWidget);
+
+      await tester.tap(find.byKey(paneToggle));
+      await tester.pumpAndSettle();
+      expect(SettingsService.instance.read(SettingsService.watchTogetherChatPane), isFalse);
+      expect(find.text(t.watchTogether.showChatPane), findsOneWidget);
+      expect(recorder.pushed.length, pushedBefore, reason: 'the toggle never navigates on a wide window');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Up and Down walk through the Watch Together items in rail order', (tester) async {
+      final watchTogether = _FakeWatchTogether(inSession: true);
+      addTearDown(watchTogether.dispose);
+      final sideNavKey = GlobalKey<SideNavigationRailState>();
+      await _pumpBasicRail(
+        tester,
+        sideNavKey: sideNavKey,
+        alwaysExpanded: true,
+        isSidebarFocused: true,
+        watchTogether: watchTogether,
+      );
+
+      sideNavKey.currentState!.focusActiveItem();
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 6 && sideNavKey.currentState!.lastFocusedKey != 'search'; i++) {
+        await _press(tester, LogicalKeyboardKey.arrowDown);
+      }
+      expect(sideNavKey.currentState!.lastFocusedKey, 'search');
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      expect(sideNavKey.currentState!.lastFocusedKey, 'watchTogether');
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      expect(sideNavKey.currentState!.lastFocusedKey, 'watchTogetherChatPane');
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      expect(sideNavKey.currentState!.lastFocusedKey, 'downloads');
+      expect(tester.takeException(), isNull);
+    });
+  });
 
   setUp(() {
     resetSharedPreferencesForTest();

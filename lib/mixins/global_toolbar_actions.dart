@@ -28,7 +28,8 @@ import '../widgets/companion_remote/remote_session_dialog.dart';
 import '../widgets/neko_update_dialog.dart';
 
 /// The toolbar actions every main tab shares: the update check (Windows),
-/// Watch Together, Companion Remote and the profile menu.
+/// Watch Together (where there is no sidebar to hold it), Companion Remote
+/// and the profile menu.
 ///
 /// A tab appends [buildGlobalToolbarActions] to its own [FocusableActionBar]
 /// so the buttons join that bar's d-pad row. Each button listens to its own
@@ -69,11 +70,14 @@ mixin GlobalToolbarActions<T extends StatefulWidget> on State<T> {
         onPressed: _checkForNekoUpdate,
         child: _UpdateCheckButton(iconColor: iconColor, onPressed: _checkForNekoUpdate),
       ),
-    FocusableAction(
-      debugLabel: 'toolbar_watch_together',
-      onPressed: _openWatchTogether,
-      child: _WatchTogetherButton(iconColor: iconColor, onPressed: _openWatchTogether),
-    ),
+    // The sidebar carries Watch Together wherever there is one; only the
+    // sidebar-less (mobile) shell keeps the toolbar button.
+    if (!PlatformDetector.shouldUseSideNavigation(context))
+      FocusableAction(
+        debugLabel: 'toolbar_watch_together',
+        onPressed: _openWatchTogether,
+        child: _WatchTogetherButton(iconColor: iconColor, onPressed: _openWatchTogether),
+      ),
     FocusableAction(
       debugLabel: 'toolbar_companion_remote',
       onPressed: _openCompanionRemote,
@@ -111,7 +115,7 @@ mixin GlobalToolbarActions<T extends StatefulWidget> on State<T> {
   }
 
   void _openWatchTogether() {
-    unawaited(Navigator.push(context, MaterialPageRoute(builder: (_) => const WatchTogetherScreen())));
+    openWatchTogetherLobby(Navigator.of(context));
   }
 
   void _openCompanionRemote() {

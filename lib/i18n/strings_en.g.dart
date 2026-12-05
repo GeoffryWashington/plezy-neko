@@ -4245,6 +4245,18 @@ class Translations$watchTogether$en {
 	/// en: 'Open chat'
 	String get chatOpen => 'Open chat';
 
+	/// en: 'Show chat pane'
+	String get showChatPane => 'Show chat pane';
+
+	/// en: 'Hide chat pane'
+	String get hideChatPane => 'Hide chat pane';
+
+	/// en: 'Open the session lobby'
+	String get openLobby => 'Open the session lobby';
+
+	/// en: 'Previewing on your own — not synced with the session'
+	String get previewNotice => 'Previewing on your own — not synced with the session';
+
 	/// en: 'Open this title'
 	String get openSharedTitle => 'Open this title';
 
@@ -9124,6 +9136,10 @@ extension on Translations {
 			_ => null,
 		} ?? switch (path) {
 			'watchTogether.chatOpen' => 'Open chat',
+			'watchTogether.showChatPane' => 'Show chat pane',
+			'watchTogether.hideChatPane' => 'Hide chat pane',
+			'watchTogether.openLobby' => 'Open the session lobby',
+			'watchTogether.previewNotice' => 'Previewing on your own — not synced with the session',
 			'watchTogether.openSharedTitle' => 'Open this title',
 			'watchTogether.sharedTitleUnavailable' => 'Couldn\'t open that title on your servers',
 			'watchTogether.shareToSession' => 'Share to Watch Together session',
@@ -9631,12 +9647,12 @@ extension on Translations {
 			'trakt.scrobble' => 'Real-time scrobbling',
 			'trakt.scrobbleDescription' => 'Send play, pause, and stop events to Trakt during playback.',
 			'trakt.watchedSync' => 'Sync watched status',
+			_ => null,
+		} ?? switch (path) {
 			'trakt.watchedSyncDescription' => 'When you mark items as watched in Plezy, they are also marked as watched on Trakt.',
 			'seerr.title' => 'Seerr',
 			'seerr.connectTitle' => 'Connect Seerr',
 			'seerr.serverUrl' => 'Server URL',
-			_ => null,
-		} ?? switch (path) {
 			'seerr.serverUrlHelper' => 'The address of your Seerr instance',
 			'seerr.checkServer' => 'Continue',
 			'seerr.signInWithJellyfin' => 'Sign in with Jellyfin',

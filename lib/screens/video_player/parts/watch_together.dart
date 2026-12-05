@@ -111,7 +111,13 @@ extension _VideoPlayerWatchTogetherMethods on VideoPlayerScreenState {
     try {
       final watchTogether = _watchTogetherProvider ?? context.read<WatchTogetherProvider>();
       final lease = _watchTogetherLease ?? widget.watchTogetherLease;
-      if (lease != null && !watchTogether.isSamePlaybackSession(lease)) return null;
+      if (lease == null) {
+        // A guest's own preview: opened without a room lease, so the room
+        // neither drives it nor ends with it.
+        if (!watchTogether.isHost) return null;
+      } else if (!watchTogether.isSamePlaybackSession(lease)) {
+        return null;
+      }
       return watchTogether.isInSession ? watchTogether : null;
     } catch (_) {
       return null;

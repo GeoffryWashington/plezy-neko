@@ -23,6 +23,8 @@ import 'package:plezy/services/playback_initialization_types.dart';
 import 'package:plezy/services/saf_storage_service.dart';
 import 'package:plezy/services/settings_service.dart';
 import 'package:plezy/utils/video_player_navigation.dart';
+import 'package:plezy/watch_together/providers/watch_together_provider.dart';
+import 'package:plezy/watch_together/services/watch_together_controller.dart';
 import 'package:provider/provider.dart';
 
 import '../test_helpers/prefs.dart';
@@ -32,7 +34,69 @@ import '../test_helpers/multi_server_fixtures.dart';
 import '../test_helpers/pump.dart';
 import '../test_helpers/saf_fakes.dart';
 
+/// A room member that fails the test if asked for a lease it should not get.
+class _RoomMember extends WatchTogetherProvider {
+  _RoomMember({required this.host});
+
+  final bool host;
+  final captured = <bool>[];
+
+  @override
+  bool get isInSession => true;
+
+  @override
+  bool get isHost => host;
+
+  @override
+  WatchPlaybackLease? capturePlaybackLease({bool selection = false}) {
+    captured.add(selection);
+    return null;
+  }
+}
+
 void main() {
+  group('whose playback a Play press is, inside a Watch Together room', () {
+    test("a guest's own Play takes no room lease: a private preview", () {
+      final guest = _RoomMember(host: false);
+      addTearDown(guest.dispose);
+
+      expect(watchTogetherLeaseForOwnLaunch(guest), isNull);
+      expect(guest.captured, isEmpty);
+    });
+
+    test("the host's own Play selects media for the room", () {
+      final host = _RoomMember(host: true);
+      addTearDown(host.dispose);
+
+      watchTogetherLeaseForOwnLaunch(host);
+      expect(host.captured, [true]);
+    });
+
+    test('outside the profile session there is no room to ask', () {
+      expect(watchTogetherLeaseForOwnLaunch(null), isNull);
+    });
+
+    testWidgets('a route without a room lease counts as playing outside the room until it leaves', (tester) async {
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          home: const Scaffold(body: Text('library')),
+        ),
+      );
+      expect(VideoPlayerRoute.isPlayingOutsideRoom(navigator.currentState!), isFalse);
+
+      unawaited(VideoPlayerRoute(builder: (_) => const Scaffold(body: Text('preview'))).push(navigator.currentState!));
+      await tester.pumpAndSettle();
+      expect(VideoPlayerRoute.isPlayingOutsideRoom(navigator.currentState!), isTrue);
+
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('library'), findsOneWidget);
+      expect(VideoPlayerRoute.isPlayingOutsideRoom(navigator.currentState!), isFalse);
+    });
+  });
+
   testWidgets('replacement releases the native owner and Back never exposes an abandoned player', (tester) async {
     final navigator = GlobalKey<NavigatorState>();
     final pages = <_PlaybackPageState>[];

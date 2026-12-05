@@ -37,6 +37,7 @@ import '../services/storage_service.dart';
 import '../services/system_shelf_service.dart';
 import '../utils/app_logger.dart';
 import '../watch_together/providers/watch_together_provider.dart';
+import '../watch_together/widgets/watch_together_chat_dock.dart';
 import '../widgets/music/mini_player.dart';
 import '../widgets/agent_control_scope.dart';
 import 'profile_navigation_scope.dart';
@@ -324,6 +325,9 @@ class _ProfileSessionNavigatorState extends State<_ProfileSessionNavigator> {
   final _miniPlayerInsets = MiniPlayerInsetController();
   final _settingsRouteTracker = SettingsRouteTracker();
 
+  // Hides the docked Watch Together chat under the video player and the lobby.
+  final _chatDockRouteObserver = WatchTogetherChatDockRouteObserver();
+
   @override
   void initState() {
     super.initState();
@@ -337,6 +341,7 @@ class _ProfileSessionNavigatorState extends State<_ProfileSessionNavigator> {
     profileNavigationRegistry.detachMainScaffoldMessenger(_mainScaffoldMessengerKey);
     _miniPlayerInsets.dispose();
     _musicRouteObserver.suppress.dispose();
+    _chatDockRouteObserver.suppress.dispose();
     super.dispose();
   }
 
@@ -374,20 +379,28 @@ class _ProfileSessionNavigatorState extends State<_ProfileSessionNavigator> {
             child: SettingsShortcut(
               navigatorKey: _navigatorKey,
               settingsRoutes: _settingsRouteTracker,
-              child: Stack(
-                children: [
-                  Navigator(
-                    key: _navigatorKey,
-                    observers: [
-                      _routeObserver,
-                      _musicRouteObserver,
-                      _settingsRouteTracker,
-                      BackKeySuppressorObserver(),
-                    ],
-                    onGenerateRoute: _onGenerateRoute,
-                  ),
-                  const Positioned.fill(child: MusicMiniPlayerOverlay()),
-                ],
+              // The Watch Together chat docks beside the navigator (and the
+              // mini-player floating over it), so it stays put across
+              // content routes.
+              child: WatchTogetherChatDock(
+                suppress: _chatDockRouteObserver.suppress,
+                navigatorKey: _navigatorKey,
+                child: Stack(
+                  children: [
+                    Navigator(
+                      key: _navigatorKey,
+                      observers: [
+                        _routeObserver,
+                        _musicRouteObserver,
+                        _chatDockRouteObserver,
+                        _settingsRouteTracker,
+                        BackKeySuppressorObserver(),
+                      ],
+                      onGenerateRoute: _onGenerateRoute,
+                    ),
+                    const Positioned.fill(child: MusicMiniPlayerOverlay()),
+                  ],
+                ),
               ),
             ),
           ),

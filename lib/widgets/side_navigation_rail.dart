@@ -37,6 +37,8 @@ import '../i18n/strings.g.dart';
 import '../theme/neko/neko_decor.dart';
 import '../theme/neko/neko_mascot.dart';
 import '../theme/neko/lace_edge.dart';
+import '../watch_together/providers/watch_together_provider.dart';
+import '../watch_together/widgets/watch_together_chat_dock.dart';
 import 'settings_builder.dart';
 
 enum _LibraryNavSection { visible, hidden }
@@ -476,6 +478,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   static const _kNowPlaying = 'nowPlaying';
   static const _kLibraries = 'libraries';
   static const _kSearch = 'search';
+  static const _kWatchTogether = 'watchTogether';
+  static const _kChatPane = 'watchTogetherChatPane';
   static const _kDownloads = 'downloads';
   static const _kSettings = 'settings';
   static const _kReconnect = 'reconnect';
@@ -682,6 +686,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     required bool hasLiveTv,
     required bool hasNowPlaying,
     required bool hasExplore,
+    required bool hasWatchTogether,
+    required bool hasChatPaneToggle,
   }) {
     return {
       _kHome,
@@ -689,6 +695,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
       _kLibraries,
       if (hasExplore) _kExplore,
       _kSearch,
+      if (hasWatchTogether) _kWatchTogether,
+      if (hasChatPaneToggle) _kChatPane,
       if (_showDownloads) _kDownloads,
       _kSettings,
       _kReconnect,
@@ -763,6 +771,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     required bool hasLiveTv,
     required bool hasNowPlaying,
     required bool hasExplore,
+    required bool hasWatchTogether,
+    required bool hasChatPaneToggle,
     required bool isCollapsed,
   }) {
     return [
@@ -784,6 +794,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
         if (hasLiveTv) 'liveTv',
         if (hasExplore) _kExplore,
         _kSearch,
+        if (hasWatchTogether) _kWatchTogether,
+        if (hasChatPaneToggle) _kChatPane,
       ],
       if (_showDownloads) _kDownloads,
       _kSettings,
@@ -895,6 +907,14 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     // mini-player for that.
     final musicService = context.watch<MusicPlaybackService?>();
     final nowPlayingTrack = widget.isOfflineMode || !PlatformDetector.isTV() ? null : musicService?.currentTrack;
+    // Nullable select: rail tests (and any host without the profile session
+    // scope) simply never show the Watch Together items.
+    final watchTogether = context.select<WatchTogetherProvider?, ({bool inSession, int participants, int unread})?>(
+      (p) => p == null ? null : (inSession: p.isInSession, participants: p.participantCount, unread: p.unreadChatCount),
+    );
+    final hasWatchTogether = watchTogether != null && !widget.isOfflineMode;
+    // The pane only exists inside a session, so its toggle does too.
+    final hasChatPaneToggle = hasWatchTogether && watchTogether.inSession;
 
     // Listen to fullscreen + the groupLibrariesByServer / showExploreTab
     // settings so the rail rebuilds when they are toggled in Appearance, and to
@@ -905,8 +925,10 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
         SettingsService.instance.listenable(SettingsService.groupLibrariesByServer),
         SettingsService.instance.listenable(SettingsService.showExploreTab),
         SettingsService.instance.listenable(SettingsService.librariesSectionExpanded),
+        SettingsService.instance.listenable(SettingsService.watchTogetherChatPane),
       ]),
       builder: (context, _) {
+        final chatPaneOpen = SettingsService.instance.read(SettingsService.watchTogetherChatPane);
         final hasExplore = hasExploreSource && SettingsService.instance.read(SettingsService.showExploreTab);
         // Server grouping: only when multi-server AND the user-facing toggle is on.
         final groupByServerSetting = SettingsService.instance.read(SettingsService.groupLibrariesByServer);
@@ -932,6 +954,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
             hasLiveTv: hasLiveTv,
             hasNowPlaying: nowPlayingTrack != null,
             hasExplore: hasExplore,
+            hasWatchTogether: hasWatchTogether,
+            hasChatPaneToggle: hasChatPaneToggle,
           ),
         );
         final focusOrder = _buildFocusOrder(
@@ -941,6 +965,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
           hasLiveTv: hasLiveTv,
           hasNowPlaying: nowPlayingTrack != null,
           hasExplore: hasExplore,
+          hasWatchTogether: hasWatchTogether,
+          hasChatPaneToggle: hasChatPaneToggle,
           isCollapsed: isCollapsed,
         );
         _debugAssertUniqueFocusOrder(focusOrder);
@@ -1081,6 +1107,19 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                                         isCollapsed: isCollapsed,
                                       ),
                                       const SizedBox(height: _itemGap),
+                                      if (hasWatchTogether) ...[
+                                        _buildWatchTogetherItem(
+                                          inSession: watchTogether.inSession,
+                                          participants: watchTogether.participants,
+                                          unread: watchTogether.unread,
+                                          isCollapsed: isCollapsed,
+                                        ),
+                                        const SizedBox(height: _itemGap),
+                                      ],
+                                      if (hasChatPaneToggle) ...[
+                                        _buildChatPaneItem(open: chatPaneOpen, isCollapsed: isCollapsed),
+                                        const SizedBox(height: _itemGap),
+                                      ],
                                     ],
                                     // Downloads (hidden on Apple TV — no user
                                     // file storage)
@@ -1237,6 +1276,122 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
       isCollapsed: isCollapsed,
       onTap: () => unawaited(openNowPlaying(context)),
       focusNode: _focusTracker.get(_kNowPlaying),
+      onNavigateRight: widget.onNavigateToContent,
+    );
+  }
+
+  /// Watch Together: the way into the lobby. In a session it lights up, shows
+  /// how many are in the room, and carries a dot for unread chat.
+  Widget _buildWatchTogetherItem({
+    required bool inSession,
+    required int participants,
+    required int unread,
+    required bool isCollapsed,
+  }) {
+    final t = tokens(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final label = Translations.of(context).watchTogether.title;
+    final showUnread = inSession && unread > 0;
+
+    return NavigationRailItem(
+      icon: Symbols.group_rounded,
+      iconWidget: SizedBox(
+        width: 22,
+        height: 22,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            AppIcon(
+              Symbols.group_rounded,
+              fill: inSession ? 1 : 0,
+              size: 22,
+              color: inSession ? colorScheme.primary : t.textMuted,
+            ),
+            if (showUnread)
+              Positioned(
+                top: -2,
+                right: -3,
+                child: Container(
+                  key: const ValueKey('watch_together_unread_chat'),
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: colorScheme.error,
+                    shape: BoxShape.circle,
+                    border: Border.fromBorderSide(BorderSide(color: t.surface, width: 1.5)),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      label: Text(
+        label,
+        style: TextStyle(fontSize: 14, fontWeight: inSession ? FontWeight.w600 : FontWeight.w400),
+        overflow: .ellipsis,
+        maxLines: 1,
+      ),
+      labelColor: inSession ? t.text : t.textMuted,
+      trailingBuilder: inSession
+          ? (opacity) => Container(
+              key: const ValueKey('watch_together_participant_count'),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: colorScheme.primary.withValues(alpha: opacity),
+                borderRadius: const BorderRadius.all(Radius.circular(10)),
+              ),
+              child: Text(
+                '$participants',
+                style: TextStyle(
+                  color: colorScheme.onPrimary.withValues(alpha: opacity),
+                  fontSize: 11,
+                  fontWeight: .bold,
+                ),
+              ),
+            )
+          : null,
+      collapsedLabel: label,
+      isSelected: false,
+      isCollapsed: isCollapsed,
+      onTap: () => openWatchTogetherLobby(Navigator.of(context)),
+      focusNode: _focusTracker.get(_kWatchTogether),
+      onNavigateRight: widget.onNavigateToContent,
+    );
+  }
+
+  /// One-click switch for the chat docked beside the library. On a window
+  /// too narrow to dock it, it opens the lobby (which has the chat) instead.
+  Widget _buildChatPaneItem({required bool open, required bool isCollapsed}) {
+    final t = tokens(context);
+    final strings = Translations.of(context).watchTogether;
+    final label = open ? strings.hideChatPane : strings.showChatPane;
+
+    return NavigationRailItem(
+      key: const ValueKey('watch_together_chat_pane_toggle'),
+      icon: open ? Symbols.right_panel_close_rounded : Symbols.right_panel_open_rounded,
+      label: Text(
+        label,
+        style: const TextStyle(fontSize: 14, fontWeight: .w400),
+        overflow: .ellipsis,
+        maxLines: 1,
+      ),
+      labelColor: t.textMuted,
+      collapsedLabel: label,
+      isSelected: false,
+      isCollapsed: isCollapsed,
+      onTap: () {
+        if (open) {
+          WatchTogetherChatDock.setOpen(false);
+          return;
+        }
+        // The shell is this wide plus the pane it is about to give up.
+        if (!WatchTogetherChatDock.fits(MediaQuery.sizeOf(context).width)) {
+          openWatchTogetherLobby(Navigator.of(context));
+          return;
+        }
+        WatchTogetherChatDock.setOpen(true);
+      },
+      focusNode: _focusTracker.get(_kChatPane),
       onNavigateRight: widget.onNavigateToContent,
     );
   }

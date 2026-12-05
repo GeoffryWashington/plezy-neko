@@ -1354,6 +1354,15 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
         _watchTogetherLease = launchLease;
         watchTogether.onPlayerMediaSwitched = _watchTogetherMediaSwitchHandler;
       }
+    } else if (!widget.isLive && !widget.isOffline) {
+      // A guest pressing Play while browsing: say that this is their own
+      // preview, so nobody waits for the room to follow.
+      final watchTogether = context.read<WatchTogetherProvider?>();
+      if (watchTogether != null && watchTogether.isInSession && !watchTogether.isHost) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) showAppSnackBar(context, t.watchTogether.previewNotice);
+        });
+      }
     }
     unawaited(AndroidExitDiagnostics.markUiState(AndroidUiState.player));
 

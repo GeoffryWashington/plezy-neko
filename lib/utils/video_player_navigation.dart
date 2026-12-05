@@ -65,6 +65,13 @@ class VideoPlayerRoute extends PageRouteBuilder<bool> {
     return successor != this && successor?.isActive == true ? successor?.watchTogetherLease : null;
   }
 
+  /// Whether [navigator]'s live video route is playback the room does not
+  /// own: a guest's private preview, opened without a room lease.
+  static bool isPlayingOutsideRoom(NavigatorState navigator) {
+    final active = _activeRoutes[navigator];
+    return active != null && active.isActive && active.watchTogetherLease == null;
+  }
+
   Future<bool?> push(NavigatorState navigator, {bool replaceCurrent = false}) {
     final previous = _activeRoutes[navigator];
     final replacingVideo = previous != null && previous.isActive;
@@ -261,6 +268,20 @@ Future<ResolvedMediaVersionPreference?> resolveSavedMediaVersionFor(MediaItem me
   return (index: index, sourceId: version.id.isEmpty ? null : version.id, signature: version.signature);
 }
 
+/// The room lease for a launch this peer started themselves (a Play button),
+/// as opposed to one the room dispatched.
+///
+/// Only the host's own Play is the room's playback. A guest pressing Play
+/// while browsing gets a private preview with no room lease: it is not
+/// synced, and leaving it returns to the library without leaving the room.
+/// Room playback reaches a guest through [navigateToWatchTogetherPlayback],
+/// which passes its lease.
+@visibleForTesting
+WatchPlaybackLease? watchTogetherLeaseForOwnLaunch(WatchTogetherProvider? watchTogether) {
+  if (watchTogether == null || !watchTogether.isHost) return null;
+  return watchTogether.capturePlaybackLease(selection: true);
+}
+
 /// Navigates to the VideoPlayerScreen with instant transitions to prevent white flash.
 ///
 /// This utility function provides a consistent way to navigate to the video player
@@ -304,8 +325,7 @@ Future<bool?> navigateToVideoPlayer(
   PlaybackLaunchObserver? launchObserver,
 }) async {
   if (!isOffline && watchTogetherLease == null) {
-    final watchTogether = context.read<WatchTogetherProvider?>();
-    watchTogetherLease = watchTogether?.capturePlaybackLease(selection: watchTogether.isHost);
+    watchTogetherLease = watchTogetherLeaseForOwnLaunch(context.read<WatchTogetherProvider?>());
   }
   final playbackLease = watchTogetherLease;
   bool launchCurrent() =>
@@ -648,6 +668,12 @@ Future<bool> navigateToWatchTogetherPlayback(
   }
 
   onBeforeNavigate?.call();
-  unawaited(navigateToVideoPlayer(context, metadata: metadata, watchTogetherLease: lease));
+  // A guest previewing a title on their own when the room starts playing: the
+  // room's player takes over the preview's route, even for the same title
+  // (which the duplicate-launch guard would otherwise skip).
+  final replacePreview = VideoPlayerRoute.isPlayingOutsideRoom(Navigator.of(context));
+  unawaited(
+    navigateToVideoPlayer(context, metadata: metadata, watchTogetherLease: lease, usePushReplacement: replacePreview),
+  );
   return true;
 }

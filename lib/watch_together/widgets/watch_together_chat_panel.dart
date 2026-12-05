@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 
@@ -12,13 +15,30 @@ import '../../utils/snackbar_helper.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/optimized_media_image.dart';
 import '../models/chat_message.dart';
+import '../models/watch_session.dart';
 import '../providers/watch_together_provider.dart';
 
 /// The session's chat room: what people typed and the titles they shared.
 /// Needs a bounded height; the message list takes whatever the header and the
 /// input row leave.
+///
+/// With [showRoom] the header also names the room and lists who is in it, for
+/// the pane docked beside the library, where the lobby is not on screen.
 class WatchTogetherChatPanel extends StatefulWidget {
-  const WatchTogetherChatPanel({super.key});
+  const WatchTogetherChatPanel({super.key, this.showRoom = false, this.navigator, this.onOpenLobby, this.onClose});
+
+  /// Show the session code and the participants above the messages.
+  final bool showRoom;
+
+  /// The navigator a shared title opens on, when the panel sits outside it.
+  /// Defaults to the enclosing navigator.
+  final NavigatorState? Function()? navigator;
+
+  /// Adds an "open the lobby" button to the header.
+  final VoidCallback? onOpenLobby;
+
+  /// Adds a "hide" button to the header.
+  final VoidCallback? onClose;
 
   @override
   State<WatchTogetherChatPanel> createState() => _WatchTogetherChatPanelState();
@@ -81,7 +101,8 @@ class _WatchTogetherChatPanelState extends State<WatchTogetherChatPanel> {
         showErrorSnackBar(context, t.watchTogether.sharedTitleUnavailable);
         return;
       }
-      await Navigator.of(context).push(mediaDetailRoute(metadata: item));
+      final navigator = widget.navigator?.call() ?? Navigator.of(context);
+      await navigator.push(mediaDetailRoute(metadata: item));
     } catch (error, stackTrace) {
       appLogger.e('WatchTogether: Failed to open shared title', error: error, stackTrace: stackTrace);
       if (mounted) showErrorSnackBar(context, t.watchTogether.sharedTitleUnavailable);
@@ -105,12 +126,42 @@ class _WatchTogetherChatPanelState extends State<WatchTogetherChatPanel> {
           children: [
             Row(
               children: [
-                AppIcon(Symbols.chat_rounded, color: theme.colorScheme.primary),
+                AppIcon(
+                  widget.showRoom ? Symbols.group_rounded : Symbols.chat_rounded,
+                  fill: widget.showRoom ? 1 : 0,
+                  color: theme.colorScheme.primary,
+                ),
                 const SizedBox(width: 12),
-                Text(t.watchTogether.chat, style: theme.textTheme.titleMedium),
+                Expanded(
+                  child: Text(
+                    widget.showRoom ? t.watchTogether.title : t.watchTogether.chat,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+                if (widget.onOpenLobby != null)
+                  IconButton(
+                    onPressed: widget.onOpenLobby,
+                    visualDensity: VisualDensity.compact,
+                    icon: const AppIcon(Symbols.open_in_full_rounded, size: 20),
+                    tooltip: t.watchTogether.openLobby,
+                  ),
+                if (widget.onClose != null)
+                  IconButton(
+                    onPressed: widget.onClose,
+                    visualDensity: VisualDensity.compact,
+                    icon: const AppIcon(Symbols.close_rounded, size: 20),
+                    tooltip: t.watchTogether.hideChatPane,
+                  ),
               ],
             ),
-            const SizedBox(height: 12),
+            if (widget.showRoom) ...[
+              const SizedBox(height: 8),
+              _RoomSummary(sessionId: watchTogether.sessionId, participants: watchTogether.participants),
+              const Divider(height: 24),
+            ] else
+              const SizedBox(height: 12),
             Expanded(
               child: messages.isEmpty
                   ? Center(
@@ -155,6 +206,121 @@ class _WatchTogetherChatPanelState extends State<WatchTogetherChatPanel> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Which room this is and who is in it: the session code (tap to copy) and a
+/// chip per participant, the host marked.
+class _RoomSummary extends StatelessWidget {
+  const _RoomSummary({required this.sessionId, required this.participants});
+
+  final String? sessionId;
+  final List<Participant> participants;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final code = sessionId;
+    return Column(
+      crossAxisAlignment: .start,
+      children: [
+        if (code != null)
+          Tooltip(
+            message: t.watchTogether.copySessionCode,
+            child: InkWell(
+              borderRadius: const BorderRadius.all(Radius.circular(8)),
+              onTap: () {
+                unawaited(Clipboard.setData(ClipboardData(text: code)));
+                showAppSnackBar(context, t.watchTogether.sessionCodeCopied);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                child: Row(
+                  mainAxisSize: .min,
+                  children: [
+                    Text(
+                      t.watchTogether.sessionCode,
+                      style: theme.textTheme.labelMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      code,
+                      key: const ValueKey('watch_together_dock_code'),
+                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: .w700, letterSpacing: 2),
+                    ),
+                    const SizedBox(width: 6),
+                    AppIcon(Symbols.content_copy_rounded, size: 14, color: colorScheme.onSurfaceVariant),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        const SizedBox(height: 6),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(
+            '${t.watchTogether.participants} (${participants.length})',
+            style: theme.textTheme.labelMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+          ),
+        ),
+        const SizedBox(height: 6),
+        // A big room scrolls here instead of pushing the messages away.
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 84),
+          child: SingleChildScrollView(
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [for (final participant in participants) _ParticipantChip(participant: participant)],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ParticipantChip extends StatelessWidget {
+  const _ParticipantChip({required this.participant});
+
+  final Participant participant;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isHost = participant.isHost;
+    final foreground = isHost ? colorScheme.onPrimaryContainer : colorScheme.onSurface;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: isHost ? colorScheme.primaryContainer : colorScheme.surfaceContainerHighest,
+        borderRadius: const BorderRadius.all(Radius.circular(999)),
+      ),
+      child: Row(
+        mainAxisSize: .min,
+        children: [
+          AppIcon(isHost ? Symbols.star_rounded : Symbols.person_rounded, fill: 1, size: 14, color: foreground),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              participant.displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelMedium?.copyWith(color: foreground),
+            ),
+          ),
+          if (isHost) ...[
+            const SizedBox(width: 6),
+            Text(
+              t.watchTogether.hostBadge,
+              style: theme.textTheme.labelSmall?.copyWith(color: foreground, fontWeight: .w700),
+            ),
+          ],
+        ],
       ),
     );
   }

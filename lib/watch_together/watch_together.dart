@@ -16,5 +16,6 @@ export 'screens/watch_together_screen.dart';
 
 // Widgets
 export 'widgets/join_session_dialog.dart';
+export 'widgets/watch_together_chat_dock.dart';
 export 'widgets/watch_together_chat_panel.dart';
 export 'widgets/watch_together_overlay.dart';

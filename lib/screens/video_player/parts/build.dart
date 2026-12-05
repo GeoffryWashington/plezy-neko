@@ -240,14 +240,18 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                     _scheduleVideoLayoutUpdate(newSize);
 
                     var authority = (canControlPlayback: true, canNavigateMediaItems: true);
+                    // A guest's own preview carries no room lease and stays
+                    // under local control whatever the room's control mode.
+                    final hasRoomLease = (_watchTogetherLease ?? widget.watchTogetherLease) != null;
                     try {
                       authority = context
-                          .select<WatchTogetherProvider, ({bool canControlPlayback, bool canNavigateMediaItems})>(
-                            (wt) => (
-                              canControlPlayback: !wt.isInSession || wt.canControl(),
-                              canNavigateMediaItems: !wt.isInSession || wt.isHost,
-                            ),
-                          );
+                          .select<WatchTogetherProvider, ({bool canControlPlayback, bool canNavigateMediaItems})>((wt) {
+                            final roomPlayback = wt.isInSession && (hasRoomLease || wt.isHost);
+                            return (
+                              canControlPlayback: !roomPlayback || wt.canControl(),
+                              canNavigateMediaItems: !roomPlayback || wt.isHost,
+                            );
+                          });
                     } catch (_) {
                       // Watch Together is optional outside the main app shell.
                     }
