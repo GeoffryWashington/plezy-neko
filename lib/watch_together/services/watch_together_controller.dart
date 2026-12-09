@@ -534,7 +534,9 @@ class WatchTogetherController {
         break;
 
       case SyncMessageType.chat:
-        // The provider owns the chat room; nothing here is playback.
+      case SyncMessageType.wheel:
+        // The provider owns the chat room and the wheel; nothing here is
+        // playback.
         break;
 
       case SyncMessageType.hostExitedPlayer:

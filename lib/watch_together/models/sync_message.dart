@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'chat_message.dart';
+import 'wheel.dart';
 import 'playback_state.dart';
 import 'watch_session.dart';
 
@@ -37,6 +38,10 @@ enum SyncMessageType {
   /// predate it fail to parse the type and drop the message, so it needs no
   /// protocol-version bump.
   chat,
+
+  /// The session's roulette wheel: the host's state and results, and members'
+  /// requests to add, remove or spin. Dropped by older builds, like [chat].
+  wheel,
 }
 
 /// A message sent over the relay data channel for synchronization
@@ -83,6 +88,9 @@ class SyncMessage {
   /// Chat text and/or shared title (for chat message)
   final ChatPayload? chat;
 
+  /// Wheel state, result or request (for wheel message)
+  final WheelPayload? wheel;
+
   const SyncMessage({
     required this.type,
     required this.timestamp,
@@ -96,7 +104,20 @@ class SyncMessage {
     this.version,
     this.controlMode,
     this.chat,
+    this.wheel,
   });
+
+  /// Create a WHEEL message. Carries the sender's display name so the host
+  /// can credit an entry even before it has seen the sender's join.
+  factory SyncMessage.wheel(WheelPayload wheel, {required String peerId, required String displayName}) {
+    return SyncMessage(
+      type: SyncMessageType.wheel,
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      peerId: peerId,
+      displayName: displayName,
+      wheel: wheel,
+    );
+  }
 
   /// Create a CHAT message. Carries the sender's display name so the line is
   /// attributable even when the receiver has not seen the sender's join yet.
@@ -213,6 +234,7 @@ class SyncMessage {
       version: version,
       controlMode: controlMode,
       chat: chat,
+      wheel: wheel,
     );
   }
 
@@ -230,6 +252,7 @@ class SyncMessage {
     if (version != null) map['v'] = version;
     if (controlMode != null) map['cm'] = controlMode!.index;
     if (chat != null) map['ch'] = chat!.toMap();
+    if (wheel != null) map['wh'] = wheel!.toMap();
 
     return jsonEncode(map);
   }
@@ -255,6 +278,7 @@ class SyncMessage {
       version: map['v'] as int?,
       controlMode: _controlModeFromIndex(map['cm'] as int?),
       chat: map['ch'] is Map ? ChatPayload.fromMap((map['ch'] as Map).cast<String, dynamic>()) : null,
+      wheel: map['wh'] is Map ? WheelPayload.fromMap((map['wh'] as Map).cast<String, dynamic>()) : null,
     );
   }
 

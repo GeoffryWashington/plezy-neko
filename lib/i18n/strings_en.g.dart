@@ -4494,6 +4494,7 @@ class Translations$watchTogether$en {
 	/// en: 'User'
 	String get defaultDisplayName => 'User';
 
+	late final Translations$watchTogether$wheel$en wheel = Translations$watchTogether$wheel$en.internal(_root);
 	late final Translations$watchTogether$errors$en errors = Translations$watchTogether$errors$en.internal(_root);
 }
 
@@ -7096,6 +7097,90 @@ class Translations$music$discography$en {
 	String get compilations => 'Compilations';
 }
 
+// Path: watchTogether.wheel
+class Translations$watchTogether$wheel$en {
+	Translations$watchTogether$wheel$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'The Wheel'
+	String get title => 'The Wheel';
+
+	/// en: '${count} on the wheel'
+	String count({required Object count}) => '${count} on the wheel';
+
+	/// en: 'Nothing on the wheel yet. Use the + button on a shared title to add it.'
+	String get empty => 'Nothing on the wheel yet. Use the + button on a shared title to add it.';
+
+	/// en: 'Click the wheel to spin'
+	String get tapToSpin => 'Click the wheel to spin';
+
+	/// en: 'Spin the wheel'
+	String get spin => 'Spin the wheel';
+
+	/// en: 'Add a title to the wheel first'
+	String get spinEmpty => 'Add a title to the wheel first';
+
+	/// en: 'Add to The Wheel'
+	String get add => 'Add to The Wheel';
+
+	/// en: 'Added ${title} to The Wheel'
+	String added({required Object title}) => 'Added ${title} to The Wheel';
+
+	/// en: 'You added this to The Wheel'
+	String get onWheel => 'You added this to The Wheel';
+
+	/// en: 'Remove from The Wheel'
+	String get remove => 'Remove from The Wheel';
+
+	/// en: 'Added by ${name}'
+	String addedBy({required Object name}) => 'Added by ${name}';
+
+	/// en: 'That title is already on the wheel'
+	String get alreadyOnWheel => 'That title is already on the wheel';
+
+	/// en: 'You already added that title'
+	String get alreadyAddedByYou => 'You already added that title';
+
+	/// en: 'You can have up to ${count} titles on the wheel'
+	String limitReached({required Object count}) => 'You can have up to ${count} titles on the wheel';
+
+	/// en: 'The wheel is full'
+	String get wheelFull => 'The wheel is full';
+
+	/// en: 'Wheel settings'
+	String get settings => 'Wheel settings';
+
+	/// en: 'Democracy mode'
+	String get democracy => 'Democracy mode';
+
+	/// en: 'Different people can add the same title. Each extra vote makes it more likely to win.'
+	String get democracyHint => 'Different people can add the same title. Each extra vote makes it more likely to win.';
+
+	/// en: 'Titles per person'
+	String get perMember => 'Titles per person';
+
+	/// en: 'How many titles each person can have on the wheel.'
+	String get perMemberHint => 'How many titles each person can have on the wheel.';
+
+	/// en: 'Only the host can change these.'
+	String get hostOnly => 'Only the host can change these.';
+
+	/// en: 'Spinning The Wheel…'
+	String get spinning => 'Spinning The Wheel…';
+
+	/// en: 'Congratulations, you're going to watch'
+	String get congratulations => 'Congratulations, you\'re going to watch';
+
+	/// en: 'added by ${name}'
+	String winnerAddedBy({required Object name}) => 'added by ${name}';
+
+	/// en: 'Play for everyone'
+	String get playForEveryone => 'Play for everyone';
+}
+
 // Path: watchTogether.errors
 class Translations$watchTogether$errors$en {
 	Translations$watchTogether$errors$en.internal(this._root);
@@ -9222,6 +9307,31 @@ extension on Translations {
 			'watchTogether.guestSwitchUnavailable' => 'Couldn\'t switch — server unavailable for sync',
 			'watchTogether.guestSwitchFailed' => 'Couldn\'t switch — content not found on this server',
 			'watchTogether.defaultDisplayName' => 'User',
+			'watchTogether.wheel.title' => 'The Wheel',
+			'watchTogether.wheel.count' => ({required Object count}) => '${count} on the wheel',
+			'watchTogether.wheel.empty' => 'Nothing on the wheel yet. Use the + button on a shared title to add it.',
+			'watchTogether.wheel.tapToSpin' => 'Click the wheel to spin',
+			'watchTogether.wheel.spin' => 'Spin the wheel',
+			'watchTogether.wheel.spinEmpty' => 'Add a title to the wheel first',
+			'watchTogether.wheel.add' => 'Add to The Wheel',
+			'watchTogether.wheel.added' => ({required Object title}) => 'Added ${title} to The Wheel',
+			'watchTogether.wheel.onWheel' => 'You added this to The Wheel',
+			'watchTogether.wheel.remove' => 'Remove from The Wheel',
+			'watchTogether.wheel.addedBy' => ({required Object name}) => 'Added by ${name}',
+			'watchTogether.wheel.alreadyOnWheel' => 'That title is already on the wheel',
+			'watchTogether.wheel.alreadyAddedByYou' => 'You already added that title',
+			'watchTogether.wheel.limitReached' => ({required Object count}) => 'You can have up to ${count} titles on the wheel',
+			'watchTogether.wheel.wheelFull' => 'The wheel is full',
+			'watchTogether.wheel.settings' => 'Wheel settings',
+			'watchTogether.wheel.democracy' => 'Democracy mode',
+			'watchTogether.wheel.democracyHint' => 'Different people can add the same title. Each extra vote makes it more likely to win.',
+			'watchTogether.wheel.perMember' => 'Titles per person',
+			'watchTogether.wheel.perMemberHint' => 'How many titles each person can have on the wheel.',
+			'watchTogether.wheel.hostOnly' => 'Only the host can change these.',
+			'watchTogether.wheel.spinning' => 'Spinning The Wheel…',
+			'watchTogether.wheel.congratulations' => 'Congratulations, you\'re going to watch',
+			'watchTogether.wheel.winnerAddedBy' => ({required Object name}) => 'added by ${name}',
+			'watchTogether.wheel.playForEveryone' => 'Play for everyone',
 			'watchTogether.errors.timedOut' => 'The relay did not respond in time',
 			'watchTogether.errors.connectionLost' => 'The connection closed before the session was ready',
 			'watchTogether.errors.invalidRelayResponse' => 'The relay sent an unexpected response',
@@ -9625,6 +9735,8 @@ extension on Translations {
 			'metadataEdit.writer' => 'Writer',
 			'metadataEdit.producer' => 'Producer',
 			'metadataEdit.country' => 'Country',
+			_ => null,
+		} ?? switch (path) {
 			'metadataEdit.collection' => 'Collection',
 			'metadataEdit.label' => 'Label',
 			'metadataEdit.quickTag' => 'Quick Tag...',
@@ -9650,8 +9762,6 @@ extension on Translations {
 			'trakt.disconnectConfirmBody' => 'Plezy will stop sending events to Trakt. You can reconnect any time.',
 			'trakt.scrobble' => 'Real-time scrobbling',
 			'trakt.scrobbleDescription' => 'Send play, pause, and stop events to Trakt during playback.',
-			_ => null,
-		} ?? switch (path) {
 			'trakt.watchedSync' => 'Sync watched status',
 			'trakt.watchedSyncDescription' => 'When you mark items as watched in Plezy, they are also marked as watched on Trakt.',
 			'seerr.title' => 'Seerr',

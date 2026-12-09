@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/media/ids.dart';
 import 'package:plezy/watch_together/services/watch_together_relay_endpoint.dart';
 import 'package:plezy/watch_together/models/chat_message.dart';
+import 'package:plezy/watch_together/models/wheel.dart';
 import 'package:plezy/watch_together/models/playback_state.dart';
 import 'package:plezy/watch_together/models/sync_message.dart';
 import 'package:plezy/watch_together/models/watch_session.dart';
@@ -1859,6 +1860,309 @@ void main() {
         SharedMedia.fromMap({'rk': '1', 'sid': 's', 'mt': 'T', 'th': 'https://evil.example/x.jpg'})?.thumbPath,
         isNull,
       );
+    });
+  });
+
+  group('WatchTogetherProvider — the wheel', () {
+    const movieA = SharedMedia(ratingKey: 'rk-a', serverId: 'server-1', title: 'Alien');
+    const movieB = SharedMedia(ratingKey: 'rk-b', serverId: 'server-1', title: 'Brazil');
+    const movieC = SharedMedia(ratingKey: 'rk-c', serverId: 'server-1', title: 'Clue');
+    const hostId = 'wt-WHL1';
+
+    Future<(WatchTogetherProvider, _FakeWatchTogetherPeerService)> session({required bool host}) async {
+      final factory = _FakePeerServiceFactory();
+      final provider = WatchTogetherProvider(peerServiceFactory: factory.call);
+      if (host) {
+        await provider.createSession(
+          controlMode: ControlMode.anyone,
+          relayEndpoint: WatchTogetherRelayEndpoint.defaultEndpoint,
+          displayName: 'Host',
+          sessionId: 'whl1',
+        );
+      } else {
+        await provider.joinSession(
+          'whl1',
+          relayEndpoint: WatchTogetherRelayEndpoint.defaultEndpoint,
+          displayName: 'Guest',
+        );
+      }
+      await _flushProviderEvents();
+      final service = factory.services.single;
+      service.broadcasts.clear();
+      service.directMessages.clear();
+      return (provider, service);
+    }
+
+    SyncMessage request(WheelAction action, String from, {SharedMedia? media, String name = 'Friend'}) =>
+        SyncMessage.fromJson(
+          SyncMessage.wheel(
+            WheelPayload(action: action, media: media),
+            peerId: from,
+            displayName: name,
+          ).toJson(),
+        );
+
+    SyncMessage hostState(List<WheelEntry> entries, {WheelSettings settings = const WheelSettings()}) =>
+        SyncMessage.fromJson(
+          SyncMessage.wheel(
+            WheelPayload(action: WheelAction.state, entries: entries, settings: settings),
+            peerId: hostId,
+            displayName: 'Host',
+          ).toJson(),
+        );
+
+    List<WheelPayload> wheelBroadcasts(_FakeWatchTogetherPeerService service) => [
+      for (final message in service.broadcasts)
+        if (message.type == SyncMessageType.wheel) SyncMessage.fromJson(message.toJson()).wheel!,
+    ];
+
+    test('the host adds a title and tells everyone', () async {
+      final (provider, service) = await session(host: true);
+
+      expect(provider.addToWheel(movieA), WheelAddResult.ok);
+
+      expect(provider.wheelEntries.single.media.title, 'Alien');
+      expect(provider.wheelEntries.single.addedByName, 'Host');
+      final state = wheelBroadcasts(service).single;
+      expect(state.action, WheelAction.state);
+      expect(state.entries.single.media.ratingKey, 'rk-a');
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('a guest asks the host; the entry shows once the host says so', () async {
+      final (provider, service) = await session(host: false);
+
+      expect(provider.addToWheel(movieA), WheelAddResult.ok);
+      expect(provider.wheelEntries, isEmpty);
+      final (target, sent) = service.directMessages.single;
+      expect(target, hostId);
+      expect(sent.wheel!.action, WheelAction.add);
+      expect(sent.wheel!.media!.ratingKey, 'rk-a');
+      expect(service.broadcasts, isEmpty);
+
+      service.emitMessage(hostState([const WheelEntry(media: movieA, addedByPeerId: 'guest-1', addedByName: 'Guest')]));
+      await _flushProviderEvents();
+      expect(provider.wheelEntries.single.addedByPeerId, 'guest-1');
+      expect(provider.canAddToWheel(movieA), WheelAddResult.alreadyAddedByYou);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('with democracy off the host refuses a title that is already on the wheel', () async {
+      final (provider, service) = await session(host: true);
+      provider.addToWheel(movieA);
+      service.broadcasts.clear();
+
+      service.emitMessage(request(WheelAction.add, 'guest-9', media: movieA));
+      await _flushProviderEvents();
+
+      expect(provider.wheelEntries, hasLength(1));
+      // The refused guest still hears the true wheel.
+      expect(wheelBroadcasts(service).single.entries, hasLength(1));
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('with democracy on a second person adds a vote, but not a second of their own', () async {
+      final (provider, service) = await session(host: true);
+      provider.updateWheelSettings(const WheelSettings(democracy: true));
+      provider.addToWheel(movieA);
+      expect(provider.addToWheel(movieA), WheelAddResult.alreadyAddedByYou);
+
+      service.emitMessage(request(WheelAction.add, 'guest-9', media: movieA, name: 'Nine'));
+      service.emitMessage(request(WheelAction.add, 'guest-9', media: movieA, name: 'Nine'));
+      await _flushProviderEvents();
+
+      expect(provider.wheelEntries.map((e) => e.addedByName), ['Host', 'Nine']);
+
+      // Switching democracy back off folds the votes into one slot.
+      provider.updateWheelSettings(const WheelSettings());
+      expect(provider.wheelEntries.single.addedByName, 'Host');
+      expect(wheelBroadcasts(service).last.entries, hasLength(1));
+      expect(wheelBroadcasts(service).last.settings!.democracy, isFalse);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('the host holds each member to the per-person limit', () async {
+      final (provider, service) = await session(host: true);
+      provider.updateWheelSettings(const WheelSettings(maxPerMember: 2));
+
+      for (final media in [movieA, movieB, movieC]) {
+        service.emitMessage(request(WheelAction.add, 'guest-9', media: media));
+      }
+      await _flushProviderEvents();
+
+      expect(provider.wheelEntries.map((e) => e.media.title), ['Alien', 'Brazil']);
+      expect(provider.addToWheel(movieC), WheelAddResult.ok);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('a member removes their own entry; only the host removes someone else\'s', () async {
+      final (provider, service) = await session(host: true);
+      provider.addToWheel(movieA);
+      service.emitMessage(request(WheelAction.add, 'guest-9', media: movieB));
+      await _flushProviderEvents();
+
+      // guest-8 asks to remove a title it did not add: nothing happens.
+      service.emitMessage(request(WheelAction.remove, 'guest-8', media: movieB));
+      await _flushProviderEvents();
+      expect(provider.wheelEntries, hasLength(2));
+
+      service.emitMessage(request(WheelAction.remove, 'guest-9', media: movieB));
+      await _flushProviderEvents();
+      expect(provider.wheelEntries.single.media.title, 'Alien');
+
+      service.emitMessage(request(WheelAction.add, 'guest-9', media: movieB));
+      await _flushProviderEvents();
+      provider.removeFromWheel(provider.wheelEntries.last);
+      expect(provider.wheelEntries.single.media.title, 'Alien');
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('a spin picks a slot, shows it to everyone and takes the title off the wheel', () async {
+      final (provider, service) = await session(host: true);
+      provider.updateWheelSettings(const WheelSettings(democracy: true));
+      provider.addToWheel(movieA);
+      provider.addToWheel(movieB);
+      service.emitMessage(request(WheelAction.add, 'guest-9', media: movieA));
+      await _flushProviderEvents();
+      service.broadcasts.clear();
+
+      expect(provider.spinWheel(), isTrue);
+
+      final result = wheelBroadcasts(service).single;
+      expect(result.action, WheelAction.result);
+      expect(result.entries, hasLength(3));
+      final spin = provider.activeWheelSpin!;
+      expect(spin.winnerIndex, result.winnerIndex);
+      expect(spin.winner.media.ratingKey, result.entries[result.winnerIndex!].media.ratingKey);
+      // Every slot of the winning title is gone; the other title stays.
+      expect(provider.wheelEntries.any((e) => e.mediaKey == spin.winner.mediaKey), isFalse);
+      expect(provider.wheelEntries, isNotEmpty);
+
+      // A second spin while the first holds the stage is ignored.
+      expect(provider.spinWheel(), isFalse);
+      expect(wheelBroadcasts(service), hasLength(1));
+
+      provider.dismissWheelSpin();
+      expect(provider.activeWheelSpin, isNull);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('an empty wheel does not spin', () async {
+      final (provider, service) = await session(host: true);
+
+      expect(provider.spinWheel(), isFalse);
+      service.emitMessage(request(WheelAction.spin, 'guest-9'));
+      await _flushProviderEvents();
+
+      expect(provider.activeWheelSpin, isNull);
+      expect(service.broadcasts, isEmpty);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('a guest\'s spin is a request; the host spins for the room', () async {
+      final (host, hostService) = await session(host: true);
+      host.addToWheel(movieA);
+      hostService.broadcasts.clear();
+
+      hostService.emitMessage(request(WheelAction.spin, 'guest-9'));
+      await _flushProviderEvents();
+
+      expect(wheelBroadcasts(hostService).single.action, WheelAction.result);
+      expect(host.activeWheelSpin!.winner.media.title, 'Alien');
+
+      await host.leaveSession();
+      host.dispose();
+    });
+
+    test('a guest shows the host\'s result and believes nobody else', () async {
+      final (provider, service) = await session(host: false);
+      final entries = [
+        const WheelEntry(media: movieA, addedByPeerId: hostId, addedByName: 'Host'),
+        const WheelEntry(media: movieB, addedByPeerId: 'guest-1', addedByName: 'Guest'),
+      ];
+      SyncMessage result(String from) => SyncMessage.fromJson(
+        SyncMessage.wheel(
+          WheelPayload(action: WheelAction.result, entries: entries, winnerIndex: 1, spinId: 3),
+          peerId: from,
+          displayName: 'X',
+        ).toJson(),
+      );
+
+      service.emitMessage(result('guest-7'));
+      service.emitMessage(
+        SyncMessage.fromJson(
+          SyncMessage.wheel(
+            WheelPayload(action: WheelAction.state, entries: entries),
+            peerId: 'guest-7',
+            displayName: 'X',
+          ).toJson(),
+        ),
+      );
+      await _flushProviderEvents();
+      expect(provider.activeWheelSpin, isNull);
+      expect(provider.wheelEntries, isEmpty);
+
+      service.emitMessage(result(hostId));
+      await _flushProviderEvents();
+      expect(provider.activeWheelSpin!.winner.media.title, 'Brazil');
+      expect(provider.activeWheelSpin!.winner.addedByName, 'Guest');
+      expect(provider.wheelEntries.single.media.title, 'Alien');
+
+      // Guests cannot change the rules, and cannot remove someone else's entry.
+      provider.updateWheelSettings(const WheelSettings(democracy: true));
+      provider.removeFromWheel(provider.wheelEntries.single);
+      expect(provider.wheelSettings.democracy, isFalse);
+      expect(service.directMessages, isEmpty);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
+    test('someone who joins late is sent the wheel; leaving empties it', () async {
+      final (provider, service) = await session(host: true);
+      provider.updateWheelSettings(const WheelSettings(democracy: true, maxPerMember: 5));
+      provider.addToWheel(movieA);
+
+      service.emitMessage(SyncMessage.join(peerId: 'late-guest', displayName: 'Late', isHost: false));
+      await _flushProviderEvents();
+
+      final sent = service.directMessages.where((m) => m.$1 == 'late-guest' && m.$2.type == SyncMessageType.wheel);
+      final state = SyncMessage.fromJson(sent.single.$2.toJson()).wheel!;
+      expect(state.entries.single.media.title, 'Alien');
+      expect(state.settings, const WheelSettings(democracy: true, maxPerMember: 5));
+
+      await provider.leaveSession();
+      expect(provider.wheelEntries, isEmpty);
+      expect(provider.wheelSettings, const WheelSettings());
+      provider.dispose();
+    });
+
+    test('a host with an untouched wheel sends a late joiner nothing about it', () async {
+      final (provider, service) = await session(host: true);
+
+      service.emitMessage(SyncMessage.join(peerId: 'late-guest', displayName: 'Late', isHost: false));
+      await _flushProviderEvents();
+
+      expect(service.directMessages.where((m) => m.$2.type == SyncMessageType.wheel), isEmpty);
+
+      await provider.leaveSession();
+      provider.dispose();
     });
   });
 }

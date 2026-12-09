@@ -13,10 +13,12 @@ import '../../screens/media_detail_screen.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/snackbar_helper.dart';
 import '../../widgets/app_icon.dart';
-import '../../widgets/optimized_media_image.dart';
 import '../models/chat_message.dart';
 import '../models/watch_session.dart';
+import '../models/wheel.dart';
 import '../providers/watch_together_provider.dart';
+import 'shared_media_poster.dart';
+import 'watch_together_wheel.dart';
 
 /// The session's chat room: what people typed and the titles they shared.
 /// Needs a bounded height; the message list takes whatever the header and the
@@ -111,10 +113,35 @@ class _WatchTogetherChatPanelState extends State<WatchTogetherChatPanel> {
     }
   }
 
+  /// Put a shared title on the wheel, or take one's own back off.
+  void _toggleWheel(SharedMedia media, {required bool mine}) {
+    final watchTogether = context.read<WatchTogetherProvider>();
+    if (mine) {
+      final myPeerId = watchTogether.myPeerId;
+      final key = '${media.serverId}:${media.ratingKey}';
+      final entry = watchTogether.wheelEntries
+          .where((entry) => entry.mediaKey == key && entry.addedByPeerId == myPeerId)
+          .firstOrNull;
+      if (entry != null) watchTogether.removeFromWheel(entry);
+      return;
+    }
+    final result = watchTogether.addToWheel(media);
+    if (result == WheelAddResult.ok) {
+      showAppSnackBar(context, t.watchTogether.wheel.added(title: media.title));
+    } else {
+      showAppSnackBar(context, wheelAddRefusal(result, watchTogether.wheelSettings));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final watchTogether = context.watch<WatchTogetherProvider>();
+    final myPeerId = watchTogether.myPeerId;
+    final myWheelKeys = {
+      for (final entry in watchTogether.wheelEntries)
+        if (entry.addedByPeerId == myPeerId) entry.mediaKey,
+    };
     final messages = watchTogether.chatMessages;
     _afterMessagesChanged(watchTogether, messages.length);
 
@@ -163,27 +190,18 @@ class _WatchTogetherChatPanelState extends State<WatchTogetherChatPanel> {
             ] else
               const SizedBox(height: 12),
             Expanded(
-              child: messages.isEmpty
-                  ? Center(
-                      child: Text(
-                        t.watchTogether.chatEmpty,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                      ),
-                    )
-                  : ListView.builder(
-                      controller: _scrollController,
-                      itemCount: messages.length,
-                      itemBuilder: (context, index) {
-                        final message = messages[index];
-                        final media = message.media;
-                        return _ChatLine(
-                          message: message,
-                          isOpening: media != null && _openingKey == '${media.serverId}:${media.ratingKey}',
-                          onOpenMedia: media == null ? null : () => _openSharedMedia(media),
-                        );
-                      },
-                    ),
+              child: LayoutBuilder(
+                builder: (context, constraints) => Column(
+                  crossAxisAlignment: .stretch,
+                  children: [
+                    // Opened, the wheel may take most of the room but always
+                    // leaves a few chat lines showing.
+                    WatchTogetherWheelSection(maxBodyHeight: constraints.maxHeight - 44 - 96),
+                    const SizedBox(height: 8),
+                    Expanded(child: _buildMessages(theme, messages, myWheelKeys)),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 12),
             Row(
@@ -208,6 +226,34 @@ class _WatchTogetherChatPanelState extends State<WatchTogetherChatPanel> {
         ),
       ),
     );
+  }
+
+  Widget _buildMessages(ThemeData theme, List<ChatMessage> messages, Set<String> myWheelKeys) {
+    return messages.isEmpty
+        ? Center(
+            child: Text(
+              t.watchTogether.chatEmpty,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          )
+        : ListView.builder(
+            controller: _scrollController,
+            itemCount: messages.length,
+            itemBuilder: (context, index) {
+              final message = messages[index];
+              final media = message.media;
+              final mediaKey = media == null ? null : '${media.serverId}:${media.ratingKey}';
+              final onWheel = myWheelKeys.contains(mediaKey);
+              return _ChatLine(
+                message: message,
+                isOpening: media != null && _openingKey == mediaKey,
+                onOpenMedia: media == null ? null : () => _openSharedMedia(media),
+                onWheel: onWheel,
+                onToggleWheel: media == null ? null : () => _toggleWheel(media, mine: onWheel),
+              );
+            },
+          );
   }
 }
 
@@ -327,11 +373,21 @@ class _ParticipantChip extends StatelessWidget {
 }
 
 class _ChatLine extends StatelessWidget {
-  const _ChatLine({required this.message, required this.isOpening, required this.onOpenMedia});
+  const _ChatLine({
+    required this.message,
+    required this.isOpening,
+    required this.onOpenMedia,
+    this.onWheel = false,
+    this.onToggleWheel,
+  });
 
   final ChatMessage message;
   final bool isOpening;
   final VoidCallback? onOpenMedia;
+
+  /// Whether this peer has the shared title on the wheel.
+  final bool onWheel;
+  final VoidCallback? onToggleWheel;
 
   @override
   Widget build(BuildContext context) {
@@ -368,92 +424,79 @@ class _ChatLine extends StatelessWidget {
           ],
           if (media != null) ...[
             const SizedBox(height: 6),
-            Material(
-              color: colorScheme.secondaryContainer,
-              borderRadius: const BorderRadius.all(Radius.circular(12)),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: onOpenMedia,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  child: Row(
-                    children: [
-                      _SharedPoster(media: media),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: .start,
+            Row(
+              children: [
+                SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: IconButton(
+                    key: const ValueKey('watch_together_add_to_wheel'),
+                    padding: EdgeInsets.zero,
+                    onPressed: onToggleWheel,
+                    isSelected: onWheel,
+                    style: IconButton.styleFrom(
+                      backgroundColor: onWheel ? colorScheme.primary : colorScheme.surfaceContainerHighest,
+                      foregroundColor: onWheel ? colorScheme.onPrimary : colorScheme.onSurfaceVariant,
+                    ),
+                    icon: AppIcon(onWheel ? Symbols.check_rounded : Symbols.add_rounded, size: 20),
+                    tooltip: onWheel ? t.watchTogether.wheel.onWheel : t.watchTogether.wheel.add,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Material(
+                    color: colorScheme.secondaryContainer,
+                    borderRadius: const BorderRadius.all(Radius.circular(12)),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: onOpenMedia,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        child: Row(
                           children: [
-                            Text(
-                              media.year == null ? media.title : '${media.title} (${media.year})',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(color: colorScheme.onSecondaryContainer),
+                            SharedMediaPoster(media: media),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: .start,
+                                children: [
+                                  Text(
+                                    media.year == null ? media.title : '${media.title} (${media.year})',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      color: colorScheme.onSecondaryContainer,
+                                    ),
+                                  ),
+                                  Text(
+                                    t.watchTogether.openSharedTitle,
+                                    style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSecondaryContainer),
+                                  ),
+                                ],
+                              ),
                             ),
-                            Text(
-                              t.watchTogether.openSharedTitle,
-                              style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSecondaryContainer),
-                            ),
+                            const SizedBox(width: 8),
+                            if (isOpening)
+                              SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: colorScheme.onSecondaryContainer,
+                                ),
+                              )
+                            else
+                              AppIcon(Symbols.chevron_right_rounded, color: colorScheme.onSecondaryContainer),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      if (isOpening)
-                        SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.onSecondaryContainer),
-                        )
-                      else
-                        AppIcon(Symbols.chevron_right_rounded, color: colorScheme.onSecondaryContainer),
-                    ],
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-/// The shared title's poster, loaded through this peer's own connection to
-/// the title's server; an icon when there is no poster or no such server.
-class _SharedPoster extends StatelessWidget {
-  const _SharedPoster({required this.media});
-
-  final SharedMedia media;
-
-  static const _width = 44.0;
-  static const _height = 66.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final icon = SizedBox(
-      width: _width,
-      height: _height,
-      child: Center(child: AppIcon(Symbols.movie_rounded, fill: 1, color: colorScheme.onSecondaryContainer)),
-    );
-    final thumbPath = media.thumbPath;
-    if (thumbPath == null) return icon;
-    final MultiServerProvider multiServer;
-    try {
-      multiServer = context.read<MultiServerProvider>();
-    } on ProviderNotFoundException {
-      return icon;
-    }
-    final client = multiServer.getClientForServer(ServerId(media.serverId));
-    if (client == null) return icon;
-    return ClipRRect(
-      borderRadius: const BorderRadius.all(Radius.circular(6)),
-      child: OptimizedMediaImage.poster(
-        client: client,
-        imagePath: thumbPath,
-        width: _width,
-        height: _height,
-        errorWidget: (_, _, _) => icon,
       ),
     );
   }

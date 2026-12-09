@@ -12,6 +12,7 @@ import '../models/chat_message.dart';
 import '../models/playback_state.dart';
 import '../models/sync_message.dart';
 import '../models/watch_session.dart';
+import '../models/wheel.dart';
 import '../services/current_playback_dispatcher.dart';
 import '../services/relay_protocol.g.dart';
 import '../services/watch_together_controller.dart';
@@ -112,6 +113,222 @@ class WatchTogetherProvider with ChangeNotifier {
 
   void chatViewerDetached() {
     if (_chatViewers > 0) _chatViewers--;
+  }
+
+  // The session's roulette wheel. The host decides everything (who may add,
+  // where a spin stops) and broadcasts the result; every peer keeps a copy,
+  // so a host handover carries the wheel with it.
+  final List<WheelEntry> _wheelEntries = [];
+  WheelSettings _wheelSettings = const WheelSettings();
+  WheelSpin? _activeWheelSpin;
+  int _wheelSpinCounter = 0;
+  DateTime? _lastWheelSpinAt;
+  final Random _wheelRandom = Random.secure();
+
+  /// How long a spin holds the stage before the host accepts another.
+  static const Duration wheelSpinCooldown = Duration(seconds: 7);
+
+  /// What is on the wheel, in the order it was added.
+  List<WheelEntry> get wheelEntries => List.unmodifiable(_wheelEntries);
+
+  WheelSettings get wheelSettings => _wheelSettings;
+
+  /// The spin currently on show to this peer, until [dismissWheelSpin].
+  WheelSpin? get activeWheelSpin => _activeWheelSpin;
+
+  /// This peer's id in the room, for telling its own wheel entries apart.
+  String? get myPeerId => _peerService?.myPeerId;
+
+  void dismissWheelSpin() {
+    if (_activeWheelSpin == null) return;
+    _activeWheelSpin = null;
+    notifyListeners();
+  }
+
+  /// Whether this peer could add [media] right now, and if not, why.
+  WheelAddResult canAddToWheel(SharedMedia media) {
+    final peerId = myPeerId;
+    if (_session == null || peerId == null) return WheelAddResult.wheelFull;
+    return WheelRules.canAdd(entries: _wheelEntries, settings: _wheelSettings, peerId: peerId, media: media);
+  }
+
+  /// Put [media] on the wheel. A guest's request goes to the host, who has
+  /// the last word; the entry shows once the host's new state arrives.
+  WheelAddResult addToWheel(SharedMedia media) {
+    final result = canAddToWheel(media);
+    final peerService = _peerService;
+    final peerId = peerService?.myPeerId;
+    if (result != WheelAddResult.ok || peerService == null || peerId == null) return result;
+    if (isHost) {
+      _wheelEntries.add(WheelEntry(media: media, addedByPeerId: peerId, addedByName: _displayName));
+      _broadcastWheelState();
+      notifyListeners();
+    } else {
+      _sendWheelRequest(WheelPayload(action: WheelAction.add, media: media));
+    }
+    return result;
+  }
+
+  /// Take [entry] off the wheel: one's own, or any of them for the host.
+  void removeFromWheel(WheelEntry entry) {
+    final peerId = myPeerId;
+    if (_session == null || peerId == null) return;
+    if (isHost) {
+      if (_removeWheelEntry(entry.mediaKey, entry.addedByPeerId)) {
+        _broadcastWheelState();
+        notifyListeners();
+      }
+    } else if (entry.addedByPeerId == peerId) {
+      _sendWheelRequest(WheelPayload(action: WheelAction.remove, media: entry.media));
+    }
+  }
+
+  /// Spin the wheel for everyone. False when there is nothing to spin.
+  bool spinWheel() {
+    if (_session == null || _wheelEntries.isEmpty) return false;
+    if (isHost) return _hostSpinWheel();
+    _sendWheelRequest(const WheelPayload(action: WheelAction.spin));
+    return true;
+  }
+
+  /// Host only: change the wheel's rules.
+  void updateWheelSettings(WheelSettings settings) {
+    if (!isHost || settings == _wheelSettings) return;
+    _wheelSettings = settings;
+    if (!settings.democracy) {
+      final unique = WheelRules.withoutRepeats(_wheelEntries);
+      _wheelEntries
+        ..clear()
+        ..addAll(unique);
+    }
+    _broadcastWheelState();
+    notifyListeners();
+  }
+
+  bool _removeWheelEntry(String mediaKey, String addedByPeerId) {
+    final index = _wheelEntries.indexWhere(
+      (entry) => entry.mediaKey == mediaKey && entry.addedByPeerId == addedByPeerId,
+    );
+    if (index < 0) return false;
+    _wheelEntries.removeAt(index);
+    return true;
+  }
+
+  void _sendWheelRequest(WheelPayload payload) {
+    final peerService = _peerService;
+    final peerId = peerService?.myPeerId;
+    final hostPeerId = _session?.hostPeerId;
+    if (peerService == null || peerId == null || hostPeerId == null) return;
+    peerService.sendTo(hostPeerId, SyncMessage.wheel(payload, peerId: peerId, displayName: _displayName));
+  }
+
+  WheelPayload _wheelStatePayload() =>
+      WheelPayload(action: WheelAction.state, entries: List.of(_wheelEntries), settings: _wheelSettings);
+
+  void _broadcastWheelState() {
+    final peerService = _peerService;
+    final peerId = peerService?.myPeerId;
+    if (!isHost || peerService == null || peerId == null) return;
+    peerService.broadcast(SyncMessage.wheel(_wheelStatePayload(), peerId: peerId, displayName: _displayName));
+  }
+
+  /// Host only: bring a peer that just joined up to date on the wheel.
+  void _sendWheelStateTo(String peerId) {
+    final peerService = _peerService;
+    final myId = peerService?.myPeerId;
+    if (!isHost || peerService == null || myId == null) return;
+    if (_wheelEntries.isEmpty && _wheelSettings.isDefault) return;
+    peerService.sendTo(peerId, SyncMessage.wheel(_wheelStatePayload(), peerId: myId, displayName: _displayName));
+  }
+
+  bool _hostSpinWheel() {
+    final peerService = _peerService;
+    final peerId = peerService?.myPeerId;
+    if (!isHost || peerService == null || peerId == null || _wheelEntries.isEmpty) return false;
+    final now = DateTime.now();
+    final last = _lastWheelSpinAt;
+    if (last != null && now.difference(last) < wheelSpinCooldown) return false;
+    _lastWheelSpinAt = now;
+    final spin = WheelSpin(
+      // The clock, not a counter: ids must stay distinct across a host handover.
+      id: now.millisecondsSinceEpoch,
+      entries: List.of(_wheelEntries),
+      winnerIndex: _wheelRandom.nextInt(_wheelEntries.length),
+    );
+    peerService.broadcast(
+      SyncMessage.wheel(
+        WheelPayload(
+          action: WheelAction.result,
+          entries: spin.entries,
+          settings: _wheelSettings,
+          winnerIndex: spin.winnerIndex,
+          spinId: spin.id,
+        ),
+        peerId: peerId,
+        displayName: _displayName,
+      ),
+    );
+    _applyWheelSpin(spin);
+    return true;
+  }
+
+  /// Show [spin] and take the drawn title off the wheel.
+  void _applyWheelSpin(WheelSpin spin) {
+    final remaining = WheelRules.afterWin(spin.entries, spin.winner);
+    _wheelEntries
+      ..clear()
+      ..addAll(remaining);
+    _activeWheelSpin = spin;
+    notifyListeners();
+  }
+
+  void _handleWheelMessage(SyncMessage message) {
+    final payload = message.wheel;
+    final senderId = message.peerId;
+    final myId = _peerService?.myPeerId;
+    if (payload == null || senderId == null || senderId == myId) return;
+    final fromHost = senderId == _session?.hostPeerId;
+    switch (payload.action) {
+      case WheelAction.state:
+        if (!fromHost) return;
+        _wheelEntries
+          ..clear()
+          ..addAll(payload.entries);
+        _wheelSettings = payload.settings ?? _wheelSettings;
+        notifyListeners();
+      case WheelAction.result:
+        final winner = payload.winnerIndex;
+        if (!fromHost || winner == null) return;
+        _wheelSettings = payload.settings ?? _wheelSettings;
+        _applyWheelSpin(
+          WheelSpin(id: payload.spinId ?? ++_wheelSpinCounter, entries: payload.entries, winnerIndex: winner),
+        );
+      case WheelAction.add:
+        final media = payload.media;
+        if (!isHost || media == null) return;
+        final allowed = WheelRules.canAdd(
+          entries: _wheelEntries,
+          settings: _wheelSettings,
+          peerId: senderId,
+          media: media,
+        );
+        if (allowed == WheelAddResult.ok) {
+          var name = _displayNameForPeer(senderId) ?? message.displayName?.trim() ?? '';
+          if (name.isEmpty) name = '?';
+          if (name.length > WheelEntry.maxNameLength) name = name.substring(0, WheelEntry.maxNameLength);
+          _wheelEntries.add(WheelEntry(media: media, addedByPeerId: senderId, addedByName: name));
+          notifyListeners();
+        }
+        // Answer either way: a refused request still gets the true wheel.
+        _broadcastWheelState();
+      case WheelAction.remove:
+        final media = payload.media;
+        if (!isHost || media == null) return;
+        if (_removeWheelEntry('${media.serverId}:${media.ratingKey}', senderId)) notifyListeners();
+        _broadcastWheelState();
+      case WheelAction.spin:
+        if (isHost) _hostSpinWheel();
+    }
   }
 
   // Peers the relay admitted since their last join reached us. Each is owed
@@ -344,6 +561,8 @@ class WatchTogetherProvider with ChangeNotifier {
     required String mediaTitle,
   }) {
     _session = _session?.copyWith(mediaRatingKey: ratingKey, mediaServerId: serverId, mediaTitle: mediaTitle);
+    // The room is playing: a winner still on show has done its job.
+    _activeWheelSpin = null;
   }
 
   void _clearCurrentPlaybackSnapshot() {
@@ -732,6 +951,10 @@ class WatchTogetherProvider with ChangeNotifier {
     _chatMessages.clear();
     _unreadChatCount = 0;
     _chatHistorySettled = false;
+    _wheelEntries.clear();
+    _wheelSettings = const WheelSettings();
+    _activeWheelSpin = null;
+    _lastWheelSpinAt = null;
     _pendingTransferTargetName = null;
     _hostIntentionallyLeft = false;
 
@@ -985,6 +1208,7 @@ class WatchTogetherProvider with ChangeNotifier {
               ),
             );
             _replayChatHistoryTo(message.peerId!);
+            _sendWheelStateTo(message.peerId!);
           }
 
           notifyListeners();
@@ -1036,6 +1260,10 @@ class WatchTogetherProvider with ChangeNotifier {
             media: payload.media,
           ),
         );
+        break;
+
+      case SyncMessageType.wheel:
+        _handleWheelMessage(message);
         break;
 
       // hostExitedPlayer is routed through the controller's ordered message
