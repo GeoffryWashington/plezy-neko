@@ -176,6 +176,14 @@ void main() {
     await tester.tap(find.byKey(rowVote).last);
     await settle(tester);
     expect(session.wheelEntries.where((e) => e.media.title == 'Brazil'), hasLength(2));
+    // The second vote widens Brazil's slice: still two titles, one row each.
+    expect(find.text(t.watchTogether.wheel.count(count: 2)), findsOneWidget);
+    expect(find.textContaining('Brazil  ×2', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Added by Local viewer ×2', findRichText: true), findsOneWidget);
+    // One click on its remove button takes one vote back.
+    await tester.tap(find.byTooltip(t.watchTogether.wheel.remove).last);
+    await settle(tester);
+    expect(session.wheelEntries.where((e) => e.media.title == 'Brazil'), hasLength(1));
 
     // Centred, with or without a list under it.
     final section = tester.getRect(find.byType(WatchTogetherWheelSection));
@@ -612,7 +620,8 @@ class _FakeWheelSession extends WatchTogetherProvider {
 
   @override
   void removeFromWheel(WheelEntry entry) {
-    entries.removeWhere((e) => e.mediaKey == entry.mediaKey && e.addedByPeerId == entry.addedByPeerId);
+    final index = entries.indexWhere((e) => e.mediaKey == entry.mediaKey && e.addedByPeerId == entry.addedByPeerId);
+    if (index >= 0) entries.removeAt(index);
     notifyListeners();
   }
 

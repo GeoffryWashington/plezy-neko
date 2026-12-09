@@ -221,14 +221,32 @@ void main() {
   });
 
   group('the dial', () {
-    test('the resting angle puts the middle of the winning slot under the pointer', () {
+    test("repeat votes widen a title's slice instead of adding another", () {
+      final entries = [_entry('a', 'alice'), _entry('b', 'bob'), _entry('a', 'bob'), _entry('a', 'alice')];
+
+      final slices = WheelRules.slices(entries);
+
+      expect(slices.map((s) => s.media.ratingKey), ['a', 'b']);
+      expect(slices.map((s) => s.weight), [3, 1]);
+      expect(slices.first.voters, 'alice ×2, bob');
+      expect(slices.last.voters, 'bob');
+    });
+
+    test("every vote is an equal arc, and the wheel rests inside the winning title's slice", () {
+      // a has 3 of the 4 votes, b has 1.
+      final entries = [_entry('a', 'alice'), _entry('b', 'bob'), _entry('a', 'bob'), _entry('a', 'alice')];
+      // Slice a spans [0, 0.75), slice b [0.75, 1).
+      expect(WheelRules.restFraction(entries, 0), closeTo(0.125, 1e-9));
+      expect(WheelRules.restFraction(entries, 2), closeTo(0.375, 1e-9));
+      expect(WheelRules.restFraction(entries, 3), closeTo(0.625, 1e-9));
+      expect(WheelRules.restFraction(entries, 1), closeTo(0.875, 1e-9));
+
       for (final count in [1, 2, 3, 7, 40]) {
+        final plain = [for (var i = 0; i < count; i++) _entry('m$i', 'p$i')];
         for (var winner = 0; winner < count; winner++) {
-          final angle = wheelRestAngle(count: count, winnerIndex: winner, turns: 6);
-          final sweep = 2 * math.pi / count;
-          // Slot middles start at (i + 0.5) * sweep clockwise from the top;
-          // after turning by [angle] the winner's must be back at the top.
-          final landed = ((winner + 0.5) * sweep + angle) % (2 * math.pi);
+          final angle = wheelRestAngleFor(plain, winner, turns: 6);
+          // Turning by [angle] must bring the winner's middle back to the top.
+          final landed = ((winner + 0.5) / count * 2 * math.pi + angle) % (2 * math.pi);
           expect(math.min(landed, 2 * math.pi - landed), closeTo(0, 1e-9), reason: '$winner of $count');
           expect(angle, greaterThanOrEqualTo(6 * 2 * math.pi));
         }

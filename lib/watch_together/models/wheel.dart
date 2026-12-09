@@ -79,6 +79,32 @@ class WheelSettings {
   int get hashCode => Object.hash(democracy, ballotStuffing, maxPerMember);
 }
 
+/// One slice of the wheel: a title and every vote for it. A title with more
+/// votes gets a proportionally wider slice.
+class WheelSlice {
+  WheelSlice(this.media) : votes = [];
+
+  final SharedMedia media;
+
+  /// The entries for this title, in the order they were added.
+  final List<WheelEntry> votes;
+
+  int get weight => votes.length;
+
+  /// Who voted for it, in order, each name once with its count: "Ann ×2, Bob".
+  String get voters {
+    final counts = <String, int>{};
+    final names = <String, String>{};
+    for (final vote in votes) {
+      counts[vote.addedByPeerId] = (counts[vote.addedByPeerId] ?? 0) + 1;
+      names.putIfAbsent(vote.addedByPeerId, () => vote.addedByName);
+    }
+    return [
+      for (final peer in counts.keys) counts[peer]! > 1 ? '${names[peer]} ×${counts[peer]}' : names[peer]!,
+    ].join(', ');
+  }
+}
+
 /// Why a title can or cannot go on the wheel.
 enum WheelAddResult { ok, alreadyOnWheel, alreadyAddedByYou, limitReached, wheelFull }
 
@@ -133,6 +159,33 @@ abstract final class WheelRules {
       if (_repeatRefusal(kept, settings, entry.addedByPeerId, entry.mediaKey) == null) kept.add(entry);
     }
     return kept;
+  }
+
+  /// [entries] as the wheel shows them: one slice per title, in the order the
+  /// titles first went on, each as wide as its share of the votes.
+  static List<WheelSlice> slices(List<WheelEntry> entries) {
+    final byTitle = <String, WheelSlice>{};
+    for (final entry in entries) {
+      byTitle.putIfAbsent(entry.mediaKey, () => WheelSlice(entry.media)).votes.add(entry);
+    }
+    return byTitle.values.toList();
+  }
+
+  /// Where the pointer comes to rest when entry [winnerIndex] is drawn, as a
+  /// fraction of the way round the wheel from the first slice's leading edge:
+  /// the middle of that vote's own share of its title's slice. Every vote is
+  /// an equal arc, so a uniform draw over entries is a fair spin of the
+  /// weighted wheel.
+  static double restFraction(List<WheelEntry> entries, int winnerIndex) {
+    final winner = entries[winnerIndex];
+    var before = 0;
+    for (final slice in slices(entries)) {
+      if (slice.media.serverId == winner.media.serverId && slice.media.ratingKey == winner.media.ratingKey) {
+        return (before + slice.votes.indexOf(winner) + 0.5) / entries.length;
+      }
+      before += slice.weight;
+    }
+    return 0.5 / entries.length;
   }
 
   /// The wheel after [winner] has been drawn: every slot of that title goes.

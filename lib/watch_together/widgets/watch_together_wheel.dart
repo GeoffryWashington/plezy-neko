@@ -37,15 +37,13 @@ Color wheelColorAt(int index, int count) {
   return kWheelColors[index % kWheelColors.length];
 }
 
-/// The rotation (radians, clockwise) that brings the middle of slot
-/// [winnerIndex] under the pointer at the top, after [turns] full turns.
-double wheelRestAngle({required int count, required int winnerIndex, int turns = 0}) {
-  final sweep = 2 * math.pi / count;
-  return 2 * math.pi * turns + (2 * math.pi - (winnerIndex + 0.5) * sweep);
-}
+/// The rotation (radians, clockwise, after [turns] full turns) that brings the vote [winnerIndex] of [entries] under the
+/// pointer, on a wheel where each title's slice is as wide as its votes.
+double wheelRestAngleFor(List<WheelEntry> entries, int winnerIndex, {int turns = 0}) =>
+    2 * math.pi * (turns + 1 - WheelRules.restFraction(entries, winnerIndex));
 
-/// The wheel itself: one slot per entry, titles along the spokes, a pointer
-/// at the top. [rotation] turns the disc clockwise under the pointer.
+/// The wheel itself: one slice per title, as wide as its share of the votes,
+/// titles along the spokes, a pointer at the top. [rotation] turns the disc clockwise under the pointer.
 class WheelDial extends StatelessWidget {
   const WheelDial({super.key, required this.entries, this.rotation = 0, this.size = 200});
 
@@ -56,12 +54,14 @@ class WheelDial extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final slices = WheelRules.slices(entries);
     return SizedBox(
       width: size,
       height: size,
       child: CustomPaint(
         painter: _WheelPainter(
-          titles: [for (final entry in entries) entry.media.title],
+          titles: [for (final slice in slices) slice.media.title],
+          weights: [for (final slice in slices) slice.weight],
           rotation: rotation,
           emptyColor: colorScheme.surfaceContainerHighest,
           rimColor: colorScheme.outlineVariant,
@@ -82,6 +82,7 @@ class WheelDial extends StatelessWidget {
 class _WheelPainter extends CustomPainter {
   _WheelPainter({
     required this.titles,
+    required this.weights,
     required this.rotation,
     required this.emptyColor,
     required this.rimColor,
@@ -91,6 +92,9 @@ class _WheelPainter extends CustomPainter {
   });
 
   final List<String> titles;
+
+  /// Votes per title: each slice's share of the circle.
+  final List<int> weights;
   final double rotation;
   final Color emptyColor;
   final Color rimColor;
@@ -113,25 +117,28 @@ class _WheelPainter extends CustomPainter {
     if (count == 0) {
       canvas.drawCircle(center, radius, Paint()..color = emptyColor);
     } else {
-      final sweep = 2 * math.pi / count;
+      final total = weights.fold<int>(0, (sum, weight) => sum + weight);
+      var start = -math.pi / 2;
       for (var i = 0; i < count; i++) {
-        final start = -math.pi / 2 + i * sweep;
+        final sweep = 2 * math.pi * weights[i] / total;
+        final sliceStart = start;
+        start += sweep;
         final paint = Paint()..color = wheelColorAt(i, count);
         if (count == 1) {
           canvas.drawCircle(center, radius, paint);
           _paintOnlyTitle(canvas, center, radius, titles[i]);
           continue;
         } else {
-          canvas.drawArc(rect, start, sweep, true, paint);
+          canvas.drawArc(rect, sliceStart, sweep, true, paint);
           canvas.drawLine(
             center,
-            center + Offset(math.cos(start), math.sin(start)) * radius,
+            center + Offset(math.cos(sliceStart), math.sin(sliceStart)) * radius,
             Paint()
               ..color = Colors.white.withValues(alpha: 0.55)
               ..strokeWidth = 1.5,
           );
         }
-        _paintTitle(canvas, center, radius, start + sweep / 2, sweep, titles[i]);
+        _paintTitle(canvas, center, radius, sliceStart + sweep / 2, sweep, titles[i]);
       }
     }
     canvas.restore();
@@ -215,14 +222,14 @@ class _WheelPainter extends CustomPainter {
   bool shouldRepaint(_WheelPainter oldDelegate) =>
       oldDelegate.rotation != rotation ||
       oldDelegate.titles.length != titles.length ||
-      !_sameTitles(oldDelegate.titles) ||
+      !_sameTitles(oldDelegate) ||
       oldDelegate.emptyColor != emptyColor ||
       oldDelegate.rimColor != rimColor ||
       oldDelegate.textStyle != textStyle;
 
-  bool _sameTitles(List<String> other) {
+  bool _sameTitles(_WheelPainter other) {
     for (var i = 0; i < titles.length; i++) {
-      if (titles[i] != other[i]) return false;
+      if (titles[i] != other.titles[i] || weights[i] != other.weights[i]) return false;
     }
     return true;
   }
@@ -300,7 +307,7 @@ class _WatchTogetherWheelSectionState extends State<WatchTogetherWheelSection> {
                   if (entries.isNotEmpty)
                     Flexible(
                       child: Text(
-                        strings.count(count: entries.length),
+                        strings.count(count: WheelRules.slices(entries).length),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelMedium?.copyWith(color: colorScheme.onSurfaceVariant),
@@ -372,6 +379,7 @@ class _WheelBody extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final strings = t.watchTogether.wheel;
     final myPeerId = watchTogether.myPeerId;
+    final slices = WheelRules.slices(entries);
 
     return Stack(
       children: [
@@ -414,17 +422,25 @@ class _WheelBody extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 28),
                   child: Column(
                     children: [
-                      for (var i = 0; i < entries.length; i++)
-                        _WheelEntryRow(
-                          entry: entries[i],
-                          color: wheelColorAt(i, entries.length),
-                          canRemove: watchTogether.isHost || entries[i].addedByPeerId == myPeerId,
-                          onRemove: () => watchTogether.removeFromWheel(entries[i]),
+                      for (final (i, slice) in slices.indexed)
+                        _WheelSliceRow(
+                          slice: slice,
+                          color: wheelColorAt(i, slices.length),
+                          // One click takes one vote back: this peer's
+                          // latest, or for the host with none, the latest.
+                          onRemove: switch (slice.votes.lastWhere(
+                            (vote) => vote.addedByPeerId == myPeerId,
+                            orElse: () => slice.votes.last,
+                          )) {
+                            final vote when watchTogether.isHost || vote.addedByPeerId == myPeerId =>
+                              () => watchTogether.removeFromWheel(vote),
+                            _ => null,
+                          },
                           // Another vote for a title already on the wheel:
                           // someone else's under democracy, one's own under
                           // ballot stuffing.
-                          onVote: watchTogether.canAddToWheel(entries[i].media) == WheelAddResult.ok
-                              ? () => watchTogether.addToWheel(entries[i].media)
+                          onVote: watchTogether.canAddToWheel(slice.media) == WheelAddResult.ok
+                              ? () => watchTogether.addToWheel(slice.media)
                               : null,
                         ),
                     ],
@@ -451,23 +467,19 @@ class _WheelBody extends StatelessWidget {
   }
 }
 
-class _WheelEntryRow extends StatelessWidget {
-  const _WheelEntryRow({
-    required this.entry,
-    required this.color,
-    required this.canRemove,
-    required this.onRemove,
-    this.onVote,
-  });
+/// One title on the wheel: its colour, its votes and who cast them.
+class _WheelSliceRow extends StatelessWidget {
+  const _WheelSliceRow({required this.slice, required this.color, required this.onRemove, this.onVote});
 
   /// Adds this peer's vote for the row's title; null when the rules or the
   /// peer's remaining picks do not allow one.
   final VoidCallback? onVote;
 
-  final WheelEntry entry;
+  final WheelSlice slice;
   final Color color;
-  final bool canRemove;
-  final VoidCallback onRemove;
+
+  /// Takes one vote back; null when none of them is this peer's to take.
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -488,11 +500,16 @@ class _WheelEntryRow extends StatelessWidget {
               TextSpan(
                 children: [
                   TextSpan(
-                    text: entry.media.title,
+                    text: slice.media.title,
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
+                  if (slice.weight > 1)
+                    TextSpan(
+                      text: '  ×${slice.weight}',
+                      style: TextStyle(fontWeight: FontWeight.w700, color: colorScheme.primary),
+                    ),
                   TextSpan(
-                    text: '  ${t.watchTogether.wheel.addedBy(name: entry.addedByName)}',
+                    text: '  ${t.watchTogether.wheel.addedBy(name: slice.voters)}',
                     style: TextStyle(color: colorScheme.onSurfaceVariant),
                   ),
                 ],
@@ -514,7 +531,7 @@ class _WheelEntryRow extends StatelessWidget {
                 tooltip: t.watchTogether.wheel.voteToo,
               ),
             ),
-          if (canRemove)
+          if (onRemove != null)
             SizedBox(
               width: 28,
               height: 28,

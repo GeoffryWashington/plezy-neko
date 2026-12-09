@@ -68,7 +68,7 @@ class _WheelSpinStageState extends State<WheelSpinStage> with TickerProviderStat
   late final AnimationController _confetti = AnimationController(vsync: this, duration: const Duration(seconds: 6));
   late final Animation<double> _angle = Tween<double>(
     begin: 0,
-    end: wheelRestAngle(count: widget.spin.entries.length, winnerIndex: widget.spin.winnerIndex, turns: 6),
+    end: wheelRestAngleFor(widget.spin.entries, widget.spin.winnerIndex, turns: 6),
   ).animate(CurvedAnimation(parent: _spin, curve: Curves.easeOutQuart));
   Timer? _settle;
   bool _revealed = false;
