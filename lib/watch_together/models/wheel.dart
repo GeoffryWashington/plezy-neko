@@ -39,35 +39,44 @@ class WheelSettings {
   /// entry is another slot, so the title is more likely to win.
   final bool democracy;
 
-  /// How many titles one member may have on the wheel at a time.
+  /// When on, one member may spend several of their slots on the same title.
+  final bool ballotStuffing;
+
+  /// How many slots one member may hold on the wheel at a time.
   final int maxPerMember;
 
-  const WheelSettings({this.democracy = false, this.maxPerMember = defaultPerMember});
+  const WheelSettings({this.democracy = false, this.ballotStuffing = false, this.maxPerMember = defaultPerMember});
 
-  bool get isDefault => !democracy && maxPerMember == defaultPerMember;
+  bool get isDefault => !democracy && !ballotStuffing && maxPerMember == defaultPerMember;
 
-  WheelSettings copyWith({bool? democracy, int? maxPerMember}) => WheelSettings(
+  WheelSettings copyWith({bool? democracy, bool? ballotStuffing, int? maxPerMember}) => WheelSettings(
     democracy: democracy ?? this.democracy,
+    ballotStuffing: ballotStuffing ?? this.ballotStuffing,
     maxPerMember: (maxPerMember ?? this.maxPerMember).clamp(minPerMember, maxPerMemberLimit),
   );
 
-  Map<String, dynamic> toMap() => {'d': democracy, 'x': maxPerMember};
+  Map<String, dynamic> toMap() => {'d': democracy, if (ballotStuffing) 'b': true, 'x': maxPerMember};
 
   factory WheelSettings.fromMap(Map<String, dynamic> map) {
     final democracy = map['d'];
+    final stuffing = map['b'];
     final max = map['x'];
     return WheelSettings(
       democracy: democracy is bool && democracy,
+      ballotStuffing: stuffing is bool && stuffing,
       maxPerMember: max is int ? max.clamp(minPerMember, maxPerMemberLimit) : defaultPerMember,
     );
   }
 
   @override
   bool operator ==(Object other) =>
-      other is WheelSettings && other.democracy == democracy && other.maxPerMember == maxPerMember;
+      other is WheelSettings &&
+      other.democracy == democracy &&
+      other.ballotStuffing == ballotStuffing &&
+      other.maxPerMember == maxPerMember;
 
   @override
-  int get hashCode => Object.hash(democracy, maxPerMember);
+  int get hashCode => Object.hash(democracy, ballotStuffing, maxPerMember);
 }
 
 /// Why a title can or cannot go on the wheel.
@@ -85,23 +94,45 @@ abstract final class WheelRules {
     required String peerId,
     required SharedMedia media,
   }) {
-    final key = '${media.serverId}:${media.ratingKey}';
-    final sameTitle = entries.where((entry) => entry.mediaKey == key);
-    if (sameTitle.any((entry) => entry.addedByPeerId == peerId)) return WheelAddResult.alreadyAddedByYou;
-    if (sameTitle.isNotEmpty && !settings.democracy) return WheelAddResult.alreadyOnWheel;
+    final repeat = _repeatRefusal(entries, settings, peerId, '${media.serverId}:${media.ratingKey}');
+    if (repeat != null) return repeat;
     final mine = entries.where((entry) => entry.addedByPeerId == peerId).length;
     if (mine >= settings.maxPerMember) return WheelAddResult.limitReached;
     if (entries.length >= maxEntries) return WheelAddResult.wheelFull;
     return WheelAddResult.ok;
   }
 
-  /// With democracy off a title holds one slot: keep each title's first.
-  static List<WheelEntry> withoutRepeats(List<WheelEntry> entries) {
-    final seen = <String>{};
-    return [
-      for (final entry in entries)
-        if (seen.add(entry.mediaKey)) entry,
-    ];
+  /// Why [peerId] may not add another slot of the title [mediaKey], if so:
+  /// one's own repeat needs ballot stuffing, someone else's title democracy.
+  static WheelAddResult? _repeatRefusal(
+    List<WheelEntry> entries,
+    WheelSettings settings,
+    String peerId,
+    String mediaKey,
+  ) {
+    var mine = false;
+    var others = false;
+    for (final entry in entries) {
+      if (entry.mediaKey != mediaKey) continue;
+      if (entry.addedByPeerId == peerId) {
+        mine = true;
+      } else {
+        others = true;
+      }
+    }
+    if (others && !settings.democracy) return WheelAddResult.alreadyOnWheel;
+    if (mine && !settings.ballotStuffing) return WheelAddResult.alreadyAddedByYou;
+    return null;
+  }
+
+  /// [entries] with the repeats [settings] no longer allows taken out,
+  /// earliest kept: what the wheel becomes when the host tightens the rules.
+  static List<WheelEntry> conforming(List<WheelEntry> entries, WheelSettings settings) {
+    final kept = <WheelEntry>[];
+    for (final entry in entries) {
+      if (_repeatRefusal(kept, settings, entry.addedByPeerId, entry.mediaKey) == null) kept.add(entry);
+    }
+    return kept;
   }
 
   /// The wheel after [winner] has been drawn: every slot of that title goes.

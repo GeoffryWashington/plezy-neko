@@ -82,11 +82,69 @@ void main() {
   test('turning democracy off keeps each title once; a win clears every slot of the title', () {
     final entries = [_entry('a', 'alice'), _entry('b', 'bob'), _entry('a', 'bob'), _entry('a', 'carol')];
 
-    final unique = WheelRules.withoutRepeats(entries);
+    final unique = WheelRules.conforming(entries, const WheelSettings());
     expect(unique.map((e) => '${e.media.ratingKey}/${e.addedByPeerId}'), ['a/alice', 'b/bob']);
 
     final left = WheelRules.afterWin(entries, entries[2]);
     expect(left.map((e) => e.media.ratingKey), ['b']);
+  });
+
+  group('ballot stuffing', () {
+    test('lets one person spend several picks on a title, up to their limit', () {
+      const settings = WheelSettings(ballotStuffing: true, maxPerMember: 3);
+      final entries = [_entry('a', 'alice'), _entry('a', 'alice')];
+
+      expect(
+        WheelRules.canAdd(entries: entries, settings: settings, peerId: 'alice', media: _movie('a')),
+        WheelAddResult.ok,
+      );
+      expect(
+        WheelRules.canAdd(
+          entries: [...entries, _entry('a', 'alice')],
+          settings: settings,
+          peerId: 'alice',
+          media: _movie('a'),
+        ),
+        WheelAddResult.limitReached,
+      );
+    });
+
+    test('does not by itself let someone else add the same title', () {
+      const settings = WheelSettings(ballotStuffing: true);
+      final entries = [_entry('a', 'alice')];
+
+      expect(
+        WheelRules.canAdd(entries: entries, settings: settings, peerId: 'bob', media: _movie('a')),
+        WheelAddResult.alreadyOnWheel,
+      );
+      expect(
+        WheelRules.canAdd(
+          entries: entries,
+          settings: settings.copyWith(democracy: true),
+          peerId: 'bob',
+          media: _movie('a'),
+        ),
+        WheelAddResult.ok,
+      );
+    });
+
+    test('tightening the rules drops only the repeats they no longer allow', () {
+      final entries = [_entry('a', 'alice'), _entry('a', 'alice'), _entry('a', 'bob'), _entry('a', 'bob')];
+      String shape(List<WheelEntry> list) => list.map((e) => e.addedByPeerId).join(',');
+
+      const both = WheelSettings(democracy: true, ballotStuffing: true);
+      expect(shape(WheelRules.conforming(entries, both)), 'alice,alice,bob,bob');
+      expect(shape(WheelRules.conforming(entries, const WheelSettings(democracy: true))), 'alice,bob');
+      expect(shape(WheelRules.conforming(entries, const WheelSettings(ballotStuffing: true))), 'alice,alice');
+      expect(shape(WheelRules.conforming(entries, const WheelSettings())), 'alice');
+    });
+
+    test('survives the wire and is off for a peer that never heard of it', () {
+      const settings = WheelSettings(ballotStuffing: true, maxPerMember: 2);
+      expect(WheelSettings.fromMap(settings.toMap()), settings);
+      expect(WheelSettings.fromMap({'d': false, 'x': 3}).ballotStuffing, isFalse);
+      expect(const WheelSettings(ballotStuffing: true).isDefault, isFalse);
+    });
   });
 
   test('settings clamp the per-person limit and survive the wire', () {

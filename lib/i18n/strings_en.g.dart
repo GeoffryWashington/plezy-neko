@@ -7144,8 +7144,8 @@ class Translations$watchTogether$wheel$en {
 	/// en: 'You already added that title'
 	String get alreadyAddedByYou => 'You already added that title';
 
-	/// en: 'You can have up to ${count} titles on the wheel'
-	String limitReached({required Object count}) => 'You can have up to ${count} titles on the wheel';
+	/// en: 'You have used all ${count} of your picks'
+	String limitReached({required Object count}) => 'You have used all ${count} of your picks';
 
 	/// en: 'The wheel is full'
 	String get wheelFull => 'The wheel is full';
@@ -7159,11 +7159,44 @@ class Translations$watchTogether$wheel$en {
 	/// en: 'Different people can add the same title. Each extra vote makes it more likely to win.'
 	String get democracyHint => 'Different people can add the same title. Each extra vote makes it more likely to win.';
 
-	/// en: 'Titles per person'
-	String get perMember => 'Titles per person';
+	/// en: 'Ballot stuffing'
+	String get ballotStuffing => 'Ballot stuffing';
 
-	/// en: 'How many titles each person can have on the wheel.'
-	String get perMemberHint => 'How many titles each person can have on the wheel.';
+	/// en: 'One person can spend several of their picks on the same title.'
+	String get ballotStuffingHint => 'One person can spend several of their picks on the same title.';
+
+	/// en: 'Add a vote for this title'
+	String get voteToo => 'Add a vote for this title';
+
+	/// en: 'Add another vote (you have ${count})'
+	String addAnother({required Object count}) => 'Add another vote (you have ${count})';
+
+	/// en: 'Picks per person'
+	String get perMember => 'Picks per person';
+
+	/// en: 'How many slots each person can fill on the wheel.'
+	String get perMemberHint => 'How many slots each person can fill on the wheel.';
+
+	/// en: 'I'm feeling lucky'
+	String get lucky => 'I\'m feeling lucky';
+
+	/// en: 'Adds a random movie from your library to the wheel and the chat, using one of your picks.'
+	String get luckyHint => 'Adds a random movie from your library to the wheel and the chat, using one of your picks.';
+
+	/// en: 'Any genre'
+	String get luckyAnyGenre => 'Any genre';
+
+	/// en: 'Loading genres…'
+	String get luckyGenresLoading => 'Loading genres…';
+
+	/// en: 'Pick a movie'
+	String get luckyPick => 'Pick a movie';
+
+	/// en: 'No movie found for that. Try different genres.'
+	String get luckyNone => 'No movie found for that. Try different genres.';
+
+	/// en: 'No movie library is available right now.'
+	String get luckyNoLibrary => 'No movie library is available right now.';
 
 	/// en: 'Only the host can change these.'
 	String get hostOnly => 'Only the host can change these.';
@@ -9320,13 +9353,24 @@ extension on Translations {
 			'watchTogether.wheel.addedBy' => ({required Object name}) => 'Added by ${name}',
 			'watchTogether.wheel.alreadyOnWheel' => 'That title is already on the wheel',
 			'watchTogether.wheel.alreadyAddedByYou' => 'You already added that title',
-			'watchTogether.wheel.limitReached' => ({required Object count}) => 'You can have up to ${count} titles on the wheel',
+			'watchTogether.wheel.limitReached' => ({required Object count}) => 'You have used all ${count} of your picks',
 			'watchTogether.wheel.wheelFull' => 'The wheel is full',
 			'watchTogether.wheel.settings' => 'Wheel settings',
 			'watchTogether.wheel.democracy' => 'Democracy mode',
 			'watchTogether.wheel.democracyHint' => 'Different people can add the same title. Each extra vote makes it more likely to win.',
-			'watchTogether.wheel.perMember' => 'Titles per person',
-			'watchTogether.wheel.perMemberHint' => 'How many titles each person can have on the wheel.',
+			'watchTogether.wheel.ballotStuffing' => 'Ballot stuffing',
+			'watchTogether.wheel.ballotStuffingHint' => 'One person can spend several of their picks on the same title.',
+			'watchTogether.wheel.voteToo' => 'Add a vote for this title',
+			'watchTogether.wheel.addAnother' => ({required Object count}) => 'Add another vote (you have ${count})',
+			'watchTogether.wheel.perMember' => 'Picks per person',
+			'watchTogether.wheel.perMemberHint' => 'How many slots each person can fill on the wheel.',
+			'watchTogether.wheel.lucky' => 'I\'m feeling lucky',
+			'watchTogether.wheel.luckyHint' => 'Adds a random movie from your library to the wheel and the chat, using one of your picks.',
+			'watchTogether.wheel.luckyAnyGenre' => 'Any genre',
+			'watchTogether.wheel.luckyGenresLoading' => 'Loading genres…',
+			'watchTogether.wheel.luckyPick' => 'Pick a movie',
+			'watchTogether.wheel.luckyNone' => 'No movie found for that. Try different genres.',
+			'watchTogether.wheel.luckyNoLibrary' => 'No movie library is available right now.',
 			'watchTogether.wheel.hostOnly' => 'Only the host can change these.',
 			'watchTogether.wheel.spinning' => 'Spinning The Wheel…',
 			'watchTogether.wheel.congratulations' => 'Congratulations, you\'re going to watch',
@@ -9724,6 +9768,8 @@ extension on Translations {
 			'metadataEdit.useOriginalTitle' => 'Use Original Title',
 			'metadataEdit.preferredAudioLanguage' => 'Preferred Audio Language',
 			'metadataEdit.preferredSubtitleLanguage' => 'Preferred Subtitle Language',
+			_ => null,
+		} ?? switch (path) {
 			'metadataEdit.subtitleMode' => 'Auto-Select Subtitle Mode',
 			'metadataEdit.manuallySelected' => 'Manually selected',
 			'metadataEdit.shownWithForeignAudio' => 'Shown with foreign audio',
@@ -9735,8 +9781,6 @@ extension on Translations {
 			'metadataEdit.writer' => 'Writer',
 			'metadataEdit.producer' => 'Producer',
 			'metadataEdit.country' => 'Country',
-			_ => null,
-		} ?? switch (path) {
 			'metadataEdit.collection' => 'Collection',
 			'metadataEdit.label' => 'Label',
 			'metadataEdit.quickTag' => 'Quick Tag...',

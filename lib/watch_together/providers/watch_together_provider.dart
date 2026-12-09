@@ -195,12 +195,10 @@ class WatchTogetherProvider with ChangeNotifier {
   void updateWheelSettings(WheelSettings settings) {
     if (!isHost || settings == _wheelSettings) return;
     _wheelSettings = settings;
-    if (!settings.democracy) {
-      final unique = WheelRules.withoutRepeats(_wheelEntries);
-      _wheelEntries
-        ..clear()
-        ..addAll(unique);
-    }
+    final allowed = WheelRules.conforming(_wheelEntries, settings);
+    _wheelEntries
+      ..clear()
+      ..addAll(allowed);
     _broadcastWheelState();
     notifyListeners();
   }

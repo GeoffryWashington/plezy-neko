@@ -1989,6 +1989,43 @@ void main() {
       provider.dispose();
     });
 
+    test('with ballot stuffing one person stacks votes on a title until their picks run out', () async {
+      final (provider, service) = await session(host: true);
+      provider.updateWheelSettings(const WheelSettings(ballotStuffing: true, maxPerMember: 3));
+
+      expect(provider.addToWheel(movieA), WheelAddResult.ok);
+      expect(provider.addToWheel(movieA), WheelAddResult.ok);
+      expect(provider.addToWheel(movieA), WheelAddResult.ok);
+      expect(provider.addToWheel(movieA), WheelAddResult.limitReached);
+      for (var i = 0; i < 4; i++) {
+        service.emitMessage(request(WheelAction.add, 'guest-9', media: movieB));
+      }
+      // Democracy is off: the guest cannot pile onto the host's title.
+      service.emitMessage(request(WheelAction.add, 'guest-9', media: movieA));
+      await _flushProviderEvents();
+
+      expect(provider.wheelEntries.map((e) => e.media.title), [
+        'Alien',
+        'Alien',
+        'Alien',
+        'Brazil',
+        'Brazil',
+        'Brazil',
+      ]);
+      expect(wheelBroadcasts(service).last.settings!.ballotStuffing, isTrue);
+
+      // One click of the remove button takes one vote back.
+      provider.removeFromWheel(provider.wheelEntries.first);
+      expect(provider.wheelEntries.where((e) => e.media.title == 'Alien'), hasLength(2));
+
+      // Switching it off folds each person's votes back into one slot.
+      provider.updateWheelSettings(const WheelSettings(maxPerMember: 3));
+      expect(provider.wheelEntries.map((e) => e.media.title), ['Alien', 'Brazil']);
+
+      await provider.leaveSession();
+      provider.dispose();
+    });
+
     test('the host holds each member to the per-person limit', () async {
       final (provider, service) = await session(host: true);
       provider.updateWheelSettings(const WheelSettings(maxPerMember: 2));

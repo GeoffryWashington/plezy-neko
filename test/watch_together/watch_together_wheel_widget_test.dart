@@ -6,6 +6,7 @@ import 'package:plezy/watch_together/models/chat_message.dart';
 import 'package:plezy/watch_together/models/watch_session.dart';
 import 'package:plezy/watch_together/models/wheel.dart';
 import 'package:plezy/watch_together/providers/watch_together_provider.dart';
+import 'package:plezy/watch_together/services/wheel_lucky_source.dart';
 import 'package:plezy/watch_together/widgets/watch_together_chat_panel.dart';
 import 'package:plezy/watch_together/widgets/watch_together_wheel.dart';
 import 'package:plezy/watch_together/widgets/watch_together_wheel_overlay.dart';
@@ -128,6 +129,196 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('with ballot stuffing each click is another vote, counted on the button', (tester) async {
+    final session = await pump(tester, host: true);
+    session.updateWheelSettings(const WheelSettings(ballotStuffing: true, maxPerMember: 2));
+    session.receive(_alien);
+    await settle(tester);
+
+    await tester.tap(find.byKey(_add));
+    await settle(tester);
+    expect(find.text('×1'), findsOneWidget);
+    await tester.tap(find.byKey(_add));
+    await settle(tester);
+    expect(find.text('×2'), findsOneWidget);
+    expect(session.wheelEntries, hasLength(2));
+    expect(find.byTooltip(t.watchTogether.wheel.addAnother(count: 2)), findsOneWidget);
+
+    // Out of picks: says so, adds nothing, removes nothing.
+    await tester.tap(find.byKey(_add));
+    await settle(tester);
+    expect(session.wheelEntries, hasLength(2));
+    expect(find.text(t.watchTogether.wheel.limitReached(count: 2)), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a wheel row has a vote button whenever the rules allow another vote', (tester) async {
+    const rowVote = ValueKey('watch_together_wheel_row_vote');
+    final session = await pump(tester, host: true);
+    session.entries.addAll(const [
+      WheelEntry(media: _alien, addedByPeerId: 'host', addedByName: 'Host'),
+      WheelEntry(media: _brazil, addedByPeerId: 'local', addedByName: 'Local viewer'),
+    ]);
+    await tester.tap(find.byKey(_header));
+    await settle(tester);
+    // Neither democracy nor ballot stuffing: nothing can be voted up.
+    expect(find.byKey(rowVote), findsNothing);
+
+    // Democracy: someone else's title only.
+    session.updateWheelSettings(const WheelSettings(democracy: true));
+    await settle(tester);
+    expect(find.byKey(rowVote), findsOneWidget);
+
+    // Ballot stuffing too: one's own title as well.
+    session.updateWheelSettings(const WheelSettings(democracy: true, ballotStuffing: true));
+    await settle(tester);
+    expect(find.byKey(rowVote), findsNWidgets(2));
+    await tester.tap(find.byKey(rowVote).last);
+    await settle(tester);
+    expect(session.wheelEntries.where((e) => e.media.title == 'Brazil'), hasLength(2));
+
+    // Centred, with or without a list under it.
+    final section = tester.getRect(find.byType(WatchTogetherWheelSection));
+    expect(tester.getRect(find.byKey(_dial)).center.dx, closeTo(section.center.dx, 1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the empty wheel is centred in a wide chat', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byKey(_header));
+    await settle(tester);
+
+    final section = tester.getRect(find.byType(WatchTogetherWheelSection));
+    expect(tester.getRect(find.byKey(_dial)).center.dx, closeTo(section.center.dx, 1));
+  });
+
+  group("I'm feeling lucky", () {
+    const lucky = ValueKey('watch_together_wheel_lucky');
+    const pick = ValueKey('watch_together_lucky_pick');
+    tearDown(() => WatchTogetherWheelSection.debugLuckySource = null);
+
+    Future<_FakeWheelSession> open(WidgetTester tester, _FakeLucky source) async {
+      WatchTogetherWheelSection.debugLuckySource = source;
+      final session = await pump(tester);
+      await tester.tap(find.byKey(_header));
+      await settle(tester);
+      return session;
+    }
+
+    testWidgets('the button sits under the wheel and offers the library\'s genres', (tester) async {
+      await open(tester, _FakeLucky());
+
+      expect(tester.getRect(find.byKey(lucky)).top, greaterThan(tester.getRect(find.byKey(_dial)).bottom));
+      await tester.tap(find.byKey(lucky));
+      await settle(tester);
+
+      expect(find.text(t.watchTogether.wheel.luckyAnyGenre), findsOneWidget);
+      expect(find.text('Comedy'), findsOneWidget);
+      expect(find.text('Horror'), findsOneWidget);
+      // No genre chosen is the starting point.
+      expect(tester.widget<FilterChip>(find.byKey(const ValueKey('watch_together_lucky_any'))).selected, isTrue);
+    });
+
+    testWidgets('picking with no filter adds a random movie and closes', (tester) async {
+      final source = _FakeLucky();
+      final session = await open(tester, source);
+      await tester.tap(find.byKey(lucky));
+      await settle(tester);
+
+      await tester.tap(find.byKey(pick));
+      await settle(tester);
+
+      expect(source.asked.single, isEmpty);
+      expect(session.wheelEntries.single.media.title, 'Brazil');
+      // Its card is posted to the chat, already marked as this peer's pick.
+      expect(session.shared.single.title, 'Brazil');
+      expect(find.text('Brazil'), findsWidgets);
+      expect(find.byTooltip(t.watchTogether.wheel.onWheel), findsOneWidget);
+      expect(find.byKey(pick), findsNothing);
+      expect(find.text(t.watchTogether.wheel.added(title: 'Brazil')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('chosen genres are what the pick is asked for', (tester) async {
+      final source = _FakeLucky();
+      await open(tester, source);
+      await tester.tap(find.byKey(lucky));
+      await settle(tester);
+
+      await tester.tap(find.text('Horror'));
+      await settle(tester);
+      await tester.tap(find.text('Comedy'));
+      await settle(tester);
+      await tester.tap(find.text('Comedy'));
+      await settle(tester);
+      await tester.tap(find.byKey(pick));
+      await settle(tester);
+
+      expect(source.asked.single, {'Horror'});
+    });
+
+    testWidgets('no match keeps the screen open and says so', (tester) async {
+      final session = await open(tester, _FakeLucky(result: null));
+      await tester.tap(find.byKey(lucky));
+      await settle(tester);
+
+      await tester.tap(find.byKey(pick));
+      await settle(tester);
+
+      expect(find.text(t.watchTogether.wheel.luckyNone), findsOneWidget);
+      expect(find.byKey(pick), findsOneWidget);
+      expect(session.wheelEntries, isEmpty);
+    });
+
+    testWidgets('a movie already on the wheel is never the pick', (tester) async {
+      final source = _FakeLucky();
+      final session = await open(tester, source);
+      session.entries.add(const WheelEntry(media: _brazil, addedByPeerId: 'host', addedByName: 'Host'));
+      session.poke();
+      await settle(tester);
+      await tester.ensureVisible(find.byKey(lucky));
+      await tester.tap(find.byKey(lucky));
+      await settle(tester);
+
+      await tester.tap(find.byKey(pick));
+      await settle(tester);
+
+      expect(source.refused, ['Brazil']);
+      expect(session.wheelEntries, hasLength(1));
+      expect(find.text(t.watchTogether.wheel.luckyNone), findsOneWidget);
+    });
+
+    testWidgets('with every pick spent it says so instead of opening', (tester) async {
+      final session = await open(tester, _FakeLucky());
+      for (final key in ['x', 'y', 'z']) {
+        session.entries.add(
+          WheelEntry(
+            media: SharedMedia(ratingKey: key, serverId: 'server-1', title: key),
+            addedByPeerId: 'local',
+            addedByName: 'Local viewer',
+          ),
+        );
+      }
+      session.poke();
+      await settle(tester);
+      await tester.ensureVisible(find.byKey(lucky));
+      await tester.tap(find.byKey(lucky));
+      await settle(tester);
+
+      expect(find.byKey(pick), findsNothing);
+      expect(find.text(t.watchTogether.wheel.limitReached(count: 3)), findsOneWidget);
+    });
+
+    testWidgets('with no movie library the pick is unavailable', (tester) async {
+      await open(tester, _FakeLucky(libraries: false));
+      await tester.tap(find.byKey(lucky));
+      await settle(tester);
+
+      expect(find.text(t.watchTogether.wheel.luckyNoLibrary), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.byKey(pick)).onPressed, isNull);
+    });
+  });
+
   testWidgets('a refused add says why and adds nothing', (tester) async {
     final session = await pump(tester);
     session.entries.add(const WheelEntry(media: _alien, addedByPeerId: 'host', addedByName: 'Host'));
@@ -184,7 +375,9 @@ void main() {
     expect(find.text('3'), findsOneWidget);
     expect(find.text(t.watchTogether.wheel.hostOnly), findsNothing);
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(Switch).first);
+    await settle(tester);
+    await tester.tap(find.byType(Switch).last);
     await settle(tester);
     await tester.tap(find.byTooltip('+'));
     await settle(tester);
@@ -193,7 +386,7 @@ void main() {
     await tester.tap(find.byTooltip('−'));
     await settle(tester);
 
-    expect(session.wheelSettings, const WheelSettings(democracy: true, maxPerMember: 4));
+    expect(session.wheelSettings, const WheelSettings(democracy: true, ballotStuffing: true, maxPerMember: 4));
     expect(find.text('4'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -206,7 +399,7 @@ void main() {
     await settle(tester);
 
     expect(find.text(t.watchTogether.wheel.hostOnly), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
+    expect(tester.widgetList<Switch>(find.byType(Switch)).every((s) => s.onChanged == null), isTrue);
     // The limit is shown, without the buttons that change it.
     expect(find.text('3'), findsOneWidget);
     expect(find.byTooltip('+'), findsNothing);
@@ -299,6 +492,31 @@ void main() {
   });
 }
 
+class _FakeLucky implements WheelLuckySource {
+  _FakeLucky({this.result = _brazil, this.libraries = true});
+
+  final SharedMedia? result;
+  final bool libraries;
+  final List<Set<String>> asked = [];
+  final List<String> refused = [];
+
+  @override
+  bool get hasLibraries => libraries;
+
+  @override
+  Future<List<String>> genres() async => libraries ? ['Comedy', 'Horror'] : [];
+
+  @override
+  Future<SharedMedia?> pick(Set<String> genres, {required bool Function(SharedMedia media) accept}) async {
+    asked.add({...genres});
+    final media = result;
+    if (media == null) return null;
+    if (accept(media)) return media;
+    refused.add(media.title);
+    return null;
+  }
+}
+
 class _FakeWheelSession extends WatchTogetherProvider {
   _FakeWheelSession({required this.host});
 
@@ -312,6 +530,27 @@ class _FakeWheelSession extends WatchTogetherProvider {
   void receive(SharedMedia media) {
     _messages.add(ChatMessage(senderName: 'Host', isMine: false, sentAt: DateTime(2026, 12, 8, 20), media: media));
     notifyListeners();
+  }
+
+  void poke() => notifyListeners();
+
+  final List<SharedMedia> shared = [];
+
+  @override
+  bool shareMediaToChat({
+    required String ratingKey,
+    required String serverId,
+    required String title,
+    int? year,
+    String? thumbPath,
+  }) {
+    final media = SharedMedia(ratingKey: ratingKey, serverId: serverId, title: title, year: year, thumbPath: thumbPath);
+    shared.add(media);
+    _messages.add(
+      ChatMessage(senderName: 'Local viewer', isMine: true, sentAt: DateTime(2026, 12, 8, 20), media: media),
+    );
+    notifyListeners();
+    return true;
   }
 
   void show(WheelSpin spin) {

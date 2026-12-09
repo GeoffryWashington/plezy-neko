@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -5,10 +6,13 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 
 import '../../i18n/strings.g.dart';
+import '../../providers/multi_server_provider.dart';
 import '../../utils/snackbar_helper.dart';
 import '../../widgets/app_icon.dart';
+import '../models/chat_message.dart';
 import '../models/wheel.dart';
 import '../providers/watch_together_provider.dart';
+import '../services/wheel_lucky_source.dart';
 
 /// Slot colours, cycled round the wheel. Chosen to stay distinct beside one
 /// another and to carry white text.
@@ -224,6 +228,13 @@ class _WheelPainter extends CustomPainter {
   }
 }
 
+/// A short notice about the wheel. It replaces the one showing rather than
+/// queueing behind it: several quick clicks should end on the latest word.
+void showWheelNotice(BuildContext context, String message) {
+  ScaffoldMessenger.maybeOf(context)?.removeCurrentSnackBar();
+  showAppSnackBar(context, message);
+}
+
 /// What to tell someone whose title did not go on the wheel.
 String wheelAddRefusal(WheelAddResult result, WheelSettings settings) => switch (result) {
   WheelAddResult.ok => '',
@@ -242,6 +253,10 @@ class WatchTogetherWheelSection extends StatefulWidget {
   /// The most height the opened wheel may take from the chat below it.
   final double maxBodyHeight;
 
+  /// Stands in for the library behind "I'm feeling lucky" in tests.
+  @visibleForTesting
+  static WheelLuckySource? debugLuckySource;
+
   @override
   State<WatchTogetherWheelSection> createState() => _WatchTogetherWheelSectionState();
 }
@@ -251,7 +266,7 @@ class _WatchTogetherWheelSectionState extends State<WatchTogetherWheelSection> {
 
   void _spin(WatchTogetherProvider watchTogether) {
     if (!watchTogether.spinWheel() && watchTogether.wheelEntries.isEmpty) {
-      showAppSnackBar(context, t.watchTogether.wheel.spinEmpty);
+      showWheelNotice(context, t.watchTogether.wheel.spinEmpty);
     }
   }
 
@@ -319,6 +334,38 @@ class _WheelBody extends StatelessWidget {
   final List<WheelEntry> entries;
   final VoidCallback onSpin;
 
+  /// Offer a random movie from the library, unless this peer has no pick
+  /// left to spend on it.
+  Future<void> _feelLucky(BuildContext context) async {
+    final settings = watchTogether.wheelSettings;
+    final myPeerId = watchTogether.myPeerId;
+    final mine = entries.where((entry) => entry.addedByPeerId == myPeerId).length;
+    if (mine >= settings.maxPerMember) {
+      showWheelNotice(context, wheelAddRefusal(WheelAddResult.limitReached, settings));
+      return;
+    }
+    if (entries.length >= WheelRules.maxEntries) {
+      showWheelNotice(context, wheelAddRefusal(WheelAddResult.wheelFull, settings));
+      return;
+    }
+    var source = WatchTogetherWheelSection.debugLuckySource;
+    if (source == null) {
+      try {
+        source = LibraryWheelLuckySource.forServers(context.read<MultiServerProvider>());
+      } on ProviderNotFoundException {
+        showWheelNotice(context, t.watchTogether.wheel.luckyNoLibrary);
+        return;
+      }
+    }
+    final added = await showDialog<SharedMedia>(
+      context: context,
+      builder: (context) => _LuckyDialog(source: source!, watchTogether: watchTogether),
+    );
+    if (added != null && context.mounted) {
+      showWheelNotice(context, t.watchTogether.wheel.added(title: added.title));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -332,6 +379,8 @@ class _WheelBody extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           child: Column(
             children: [
+              // Full width, so the wheel is centred even with nothing listed.
+              const SizedBox(width: double.infinity),
               Tooltip(
                 message: strings.spin,
                 child: MouseRegion(
@@ -350,6 +399,14 @@ class _WheelBody extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
               ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const ValueKey('watch_together_wheel_lucky'),
+                onPressed: () => _feelLucky(context),
+                style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                icon: const AppIcon(Symbols.auto_awesome_rounded, size: 18),
+                label: Text(strings.lucky),
+              ),
               if (entries.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 // Leave the corner clear for the settings button.
@@ -363,6 +420,12 @@ class _WheelBody extends StatelessWidget {
                           color: wheelColorAt(i, entries.length),
                           canRemove: watchTogether.isHost || entries[i].addedByPeerId == myPeerId,
                           onRemove: () => watchTogether.removeFromWheel(entries[i]),
+                          // Another vote for a title already on the wheel:
+                          // someone else's under democracy, one's own under
+                          // ballot stuffing.
+                          onVote: watchTogether.canAddToWheel(entries[i].media) == WheelAddResult.ok
+                              ? () => watchTogether.addToWheel(entries[i].media)
+                              : null,
                         ),
                     ],
                   ),
@@ -389,7 +452,17 @@ class _WheelBody extends StatelessWidget {
 }
 
 class _WheelEntryRow extends StatelessWidget {
-  const _WheelEntryRow({required this.entry, required this.color, required this.canRemove, required this.onRemove});
+  const _WheelEntryRow({
+    required this.entry,
+    required this.color,
+    required this.canRemove,
+    required this.onRemove,
+    this.onVote,
+  });
+
+  /// Adds this peer's vote for the row's title; null when the rules or the
+  /// peer's remaining picks do not allow one.
+  final VoidCallback? onVote;
 
   final WheelEntry entry;
   final Color color;
@@ -429,6 +502,18 @@ class _WheelEntryRow extends StatelessWidget {
               style: theme.textTheme.bodySmall,
             ),
           ),
+          if (onVote != null)
+            SizedBox(
+              width: 28,
+              height: 28,
+              child: IconButton(
+                key: const ValueKey('watch_together_wheel_row_vote'),
+                padding: EdgeInsets.zero,
+                onPressed: onVote,
+                icon: AppIcon(Symbols.add_rounded, size: 16, color: colorScheme.onSurfaceVariant),
+                tooltip: t.watchTogether.wheel.voteToo,
+              ),
+            ),
           if (canRemove)
             SizedBox(
               width: 28,
@@ -484,6 +569,15 @@ class _WheelSettingsDialog extends StatelessWidget {
               value: settings.democracy,
               onChanged: isHost
                   ? (value) => watchTogether.updateWheelSettings(settings.copyWith(democracy: value))
+                  : null,
+            ),
+            SwitchListTile(
+              key: const ValueKey('watch_together_wheel_ballot_stuffing'),
+              title: Text(strings.ballotStuffing),
+              subtitle: Text(strings.ballotStuffingHint),
+              value: settings.ballotStuffing,
+              onChanged: isHost
+                  ? (value) => watchTogether.updateWheelSettings(settings.copyWith(ballotStuffing: value))
                   : null,
             ),
             ListTile(
@@ -544,6 +638,161 @@ class _WheelSettingsDialog extends StatelessWidget {
         ),
       ),
       actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(t.common.close))],
+    );
+  }
+}
+
+/// "I'm feeling lucky": choose genres (or none), then a random movie from the
+/// library goes on the wheel. Pops with the movie that was added.
+class _LuckyDialog extends StatefulWidget {
+  const _LuckyDialog({required this.source, required this.watchTogether});
+
+  final WheelLuckySource source;
+  final WatchTogetherProvider watchTogether;
+
+  @override
+  State<_LuckyDialog> createState() => _LuckyDialogState();
+}
+
+class _LuckyDialogState extends State<_LuckyDialog> {
+  List<String>? _genres;
+  final Set<String> _selected = {};
+  bool _picking = false;
+  String? _message;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadGenres());
+  }
+
+  Future<void> _loadGenres() async {
+    List<String> genres;
+    try {
+      genres = await widget.source.genres();
+    } catch (_) {
+      genres = const [];
+    }
+    if (!mounted) return;
+    setState(() {
+      _genres = genres;
+      if (!widget.source.hasLibraries) _message = t.watchTogether.wheel.luckyNoLibrary;
+    });
+  }
+
+  Future<void> _pick() async {
+    if (_picking) return;
+    setState(() {
+      _picking = true;
+      _message = null;
+    });
+    final watchTogether = widget.watchTogether;
+    SharedMedia? media;
+    try {
+      media = await widget.source.pick(
+        _selected,
+        accept: (media) => watchTogether.canAddToWheel(media) == WheelAddResult.ok,
+      );
+    } catch (_) {
+      media = null;
+    }
+    if (!mounted) return;
+    if (media == null) {
+      setState(() {
+        _picking = false;
+        _message = t.watchTogether.wheel.luckyNone;
+      });
+      return;
+    }
+    final result = watchTogether.addToWheel(media);
+    if (result != WheelAddResult.ok) {
+      setState(() {
+        _picking = false;
+        _message = wheelAddRefusal(result, watchTogether.wheelSettings);
+      });
+      return;
+    }
+    // Its card goes in the chat too, so everyone can open it or vote for it.
+    watchTogether.shareMediaToChat(
+      ratingKey: media.ratingKey,
+      serverId: media.serverId,
+      title: media.title,
+      year: media.year,
+      thumbPath: media.thumbPath,
+    );
+    Navigator.of(context).pop(media);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final strings = t.watchTogether.wheel;
+    final genres = _genres;
+    final canPick = genres != null && widget.source.hasLibraries && !_picking;
+
+    return AlertDialog(
+      title: Text(strings.lucky),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Column(
+          mainAxisSize: .min,
+          crossAxisAlignment: .start,
+          children: [
+            Text(strings.luckyHint, style: theme.textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 16),
+            if (genres == null)
+              Row(
+                children: [
+                  const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                  const SizedBox(width: 12),
+                  Text(strings.luckyGenresLoading, style: theme.textTheme.bodyMedium),
+                ],
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 260),
+                child: SingleChildScrollView(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilterChip(
+                        key: const ValueKey('watch_together_lucky_any'),
+                        label: Text(strings.luckyAnyGenre),
+                        selected: _selected.isEmpty,
+                        onSelected: _picking ? null : (_) => setState(_selected.clear),
+                      ),
+                      for (final genre in genres)
+                        FilterChip(
+                          label: Text(genre),
+                          selected: _selected.contains(genre),
+                          onSelected: _picking
+                              ? null
+                              : (on) => setState(() => on ? _selected.add(genre) : _selected.remove(genre)),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            if (_message != null) ...[
+              const SizedBox(height: 12),
+              Text(_message!, style: theme.textTheme.bodyMedium?.copyWith(color: colorScheme.error)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(t.common.cancel)),
+        FilledButton.icon(
+          key: const ValueKey('watch_together_lucky_pick'),
+          onPressed: canPick ? _pick : null,
+          icon: _picking
+              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              : const AppIcon(Symbols.auto_awesome_rounded, fill: 1, size: 18),
+          label: Text(strings.luckyPick),
+        ),
+      ],
     );
   }
 }

@@ -127,9 +127,9 @@ class _WatchTogetherChatPanelState extends State<WatchTogetherChatPanel> {
     }
     final result = watchTogether.addToWheel(media);
     if (result == WheelAddResult.ok) {
-      showAppSnackBar(context, t.watchTogether.wheel.added(title: media.title));
+      showWheelNotice(context, t.watchTogether.wheel.added(title: media.title));
     } else {
-      showAppSnackBar(context, wheelAddRefusal(result, watchTogether.wheelSettings));
+      showWheelNotice(context, wheelAddRefusal(result, watchTogether.wheelSettings));
     }
   }
 
@@ -138,10 +138,12 @@ class _WatchTogetherChatPanelState extends State<WatchTogetherChatPanel> {
     final theme = Theme.of(context);
     final watchTogether = context.watch<WatchTogetherProvider>();
     final myPeerId = watchTogether.myPeerId;
-    final myWheelKeys = {
-      for (final entry in watchTogether.wheelEntries)
-        if (entry.addedByPeerId == myPeerId) entry.mediaKey,
-    };
+    // How many of this peer's picks each title holds.
+    final myWheelVotes = <String, int>{};
+    for (final entry in watchTogether.wheelEntries) {
+      if (entry.addedByPeerId == myPeerId) myWheelVotes[entry.mediaKey] = (myWheelVotes[entry.mediaKey] ?? 0) + 1;
+    }
+    final stuffing = watchTogether.wheelSettings.ballotStuffing;
     final messages = watchTogether.chatMessages;
     _afterMessagesChanged(watchTogether, messages.length);
 
@@ -198,7 +200,7 @@ class _WatchTogetherChatPanelState extends State<WatchTogetherChatPanel> {
                     // leaves a few chat lines showing.
                     WatchTogetherWheelSection(maxBodyHeight: constraints.maxHeight - 44 - 96),
                     const SizedBox(height: 8),
-                    Expanded(child: _buildMessages(theme, messages, myWheelKeys)),
+                    Expanded(child: _buildMessages(theme, messages, myWheelVotes, stuffing)),
                   ],
                 ),
               ),
@@ -228,7 +230,7 @@ class _WatchTogetherChatPanelState extends State<WatchTogetherChatPanel> {
     );
   }
 
-  Widget _buildMessages(ThemeData theme, List<ChatMessage> messages, Set<String> myWheelKeys) {
+  Widget _buildMessages(ThemeData theme, List<ChatMessage> messages, Map<String, int> myWheelVotes, bool stuffing) {
     return messages.isEmpty
         ? Center(
             child: Text(
@@ -244,13 +246,16 @@ class _WatchTogetherChatPanelState extends State<WatchTogetherChatPanel> {
               final message = messages[index];
               final media = message.media;
               final mediaKey = media == null ? null : '${media.serverId}:${media.ratingKey}';
-              final onWheel = myWheelKeys.contains(mediaKey);
+              final votes = myWheelVotes[mediaKey] ?? 0;
               return _ChatLine(
                 message: message,
                 isOpening: media != null && _openingKey == mediaKey,
                 onOpenMedia: media == null ? null : () => _openSharedMedia(media),
-                onWheel: onWheel,
-                onToggleWheel: media == null ? null : () => _toggleWheel(media, mine: onWheel),
+                wheelVotes: votes,
+                ballotStuffing: stuffing,
+                // With ballot stuffing every click is another vote; without
+                // it a second click takes one's entry back off.
+                onToggleWheel: media == null ? null : () => _toggleWheel(media, mine: votes > 0 && !stuffing),
               );
             },
           );
@@ -377,7 +382,8 @@ class _ChatLine extends StatelessWidget {
     required this.message,
     required this.isOpening,
     required this.onOpenMedia,
-    this.onWheel = false,
+    this.wheelVotes = 0,
+    this.ballotStuffing = false,
     this.onToggleWheel,
   });
 
@@ -385,8 +391,11 @@ class _ChatLine extends StatelessWidget {
   final bool isOpening;
   final VoidCallback? onOpenMedia;
 
-  /// Whether this peer has the shared title on the wheel.
-  final bool onWheel;
+  /// How many of this peer's picks the shared title holds on the wheel.
+  final int wheelVotes;
+
+  /// Whether another click adds another vote for the same title.
+  final bool ballotStuffing;
   final VoidCallback? onToggleWheel;
 
   @override
@@ -394,6 +403,7 @@ class _ChatLine extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final media = message.media;
+    final onWheel = wheelVotes > 0;
     final time = TimeOfDay.fromDateTime(message.sentAt).format(context);
 
     return Padding(
@@ -438,8 +448,21 @@ class _ChatLine extends StatelessWidget {
                       backgroundColor: onWheel ? colorScheme.primary : colorScheme.surfaceContainerHighest,
                       foregroundColor: onWheel ? colorScheme.onPrimary : colorScheme.onSurfaceVariant,
                     ),
-                    icon: AppIcon(onWheel ? Symbols.check_rounded : Symbols.add_rounded, size: 20),
-                    tooltip: onWheel ? t.watchTogether.wheel.onWheel : t.watchTogether.wheel.add,
+                    icon: onWheel && ballotStuffing
+                        ? Text(
+                            '×$wheelVotes',
+                            key: const ValueKey('watch_together_wheel_votes'),
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: colorScheme.onPrimary,
+                              fontWeight: .w700,
+                            ),
+                          )
+                        : AppIcon(onWheel ? Symbols.check_rounded : Symbols.add_rounded, size: 20),
+                    tooltip: !onWheel
+                        ? t.watchTogether.wheel.add
+                        : ballotStuffing
+                        ? t.watchTogether.wheel.addAnother(count: wheelVotes)
+                        : t.watchTogether.wheel.onWheel,
                   ),
                 ),
                 const SizedBox(width: 8),
